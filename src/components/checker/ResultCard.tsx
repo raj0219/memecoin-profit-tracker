@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,7 @@ function Sparkline({
   target: number | null;
   up: boolean;
 }) {
+  const gid = `spark-${useId().replace(/:/g, "")}`;
   const pts = target && target > 0 ? [entry, now, target] : [entry, now];
   const lo = Math.min(...pts);
   const hi = Math.max(...pts);
@@ -118,12 +119,12 @@ function Sparkline({
       className="mt-4 block"
     >
       <defs>
-        <linearGradient id="spark" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={color} stopOpacity=".35" />
           <stop offset="1" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <polygon fill="url(#spark)" points={`0,${H} ${line} ${W},${H}`} />
+      <polygon fill={`url(#${gid})`} points={`0,${H} ${line} ${W},${H}`} />
       <polyline
         fill="none"
         stroke={color}

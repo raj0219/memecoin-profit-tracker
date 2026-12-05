@@ -21,6 +21,7 @@ import {
   type TradeFees,
 } from "@/lib/profit";
 import { clearHistory, loadHistory, saveHistoryEntry, type HistoryEntry } from "@/lib/history";
+import type { SavedInputs } from "@/lib/tabs";
 
 export type AmountUnit = "SOL" | "USD";
 export type MarketCapUnit = "K" | "M" | "B";
@@ -30,24 +31,43 @@ const CACHE_TTL = 8_000;
 const FX_TTL = 300_000;
 const SOL_TTL = 60_000;
 
-export function useProfitChecker() {
-  const [ca, setCa] = useState("");
-  const [amount, setAmount] = useState("");
-  const [amountUnit, setAmountUnit] = useState<AmountUnit>("SOL");
-  const [buyMcInput, setBuyMcInput] = useState("");
-  const [buyMcUnit, setBuyMcUnit] = useState<MarketCapUnit>("K");
-  const [targetMcInput, setTargetMcInput] = useState("");
-  const [targetMcUnit, setTargetMcUnit] = useState<MarketCapUnit>("M");
-  const [buyPriorityFee, setBuyPriorityFee] = useState("");
-  const [buyBribeFee, setBuyBribeFee] = useState("");
-  const [sellPriorityFee, setSellPriorityFee] = useState("");
-  const [sellBribeFee, setSellBribeFee] = useState("");
+export type CheckerOptions = {
+  /** Restored inputs (multi-coin tabs). */
+  initial?: Partial<SavedInputs>;
+  /** Called whenever the form inputs change, so a tab can be saved. */
+  onInputs?: (inputs: SavedInputs) => void;
+  /** Called when the tab's label / ROI change, for the tab bar. */
+  onMeta?: (meta: { label: string | null; roi: number | null }) => void;
+  /** Only the visible tab owns the browser title. */
+  active?: boolean;
+  /** Currency shared across tabs. */
+  currency?: string;
+  setCurrency?: (v: string) => void;
+};
+
+export function useProfitChecker(options: CheckerOptions = {}) {
+  const init = options.initial ?? {};
+  const [ca, setCa] = useState(init.ca ?? "");
+  const [amount, setAmount] = useState(init.amount ?? "");
+  const [amountUnit, setAmountUnit] = useState<AmountUnit>(init.amountUnit ?? "SOL");
+  const [buyMcInput, setBuyMcInput] = useState(init.buyMcInput ?? "");
+  const [buyMcUnit, setBuyMcUnit] = useState<MarketCapUnit>(init.buyMcUnit ?? "K");
+  const [targetMcInput, setTargetMcInput] = useState(init.targetMcInput ?? "");
+  const [targetMcUnit, setTargetMcUnit] = useState<MarketCapUnit>(init.targetMcUnit ?? "M");
+  const [buyPriorityFee, setBuyPriorityFee] = useState(init.buyPriorityFee ?? "");
+  const [buyBribeFee, setBuyBribeFee] = useState(init.buyBribeFee ?? "");
+  const [sellPriorityFee, setSellPriorityFee] = useState(init.sellPriorityFee ?? "");
+  const [sellBribeFee, setSellBribeFee] = useState(init.sellBribeFee ?? "");
+  const optsRef = useRef(options);
+  optsRef.current = options;
 
   const [token, setToken] = useState<TokenData | null>(null);
   const [solPrice, setSolPrice] = useState<number | null>(null);
   const [usdInr, setUsdInr] = useState<number | null>(null);
   const [fxRates, setFxRates] = useState<Record<string, number>>({ USD: 1 });
-  const [displayCurrency, setDisplayCurrency] = useState("INR");
+  const [ownCurrency, setOwnCurrency] = useState("INR");
+  const displayCurrency = options.currency ?? ownCurrency;
+  const setDisplayCurrency = options.setCurrency ?? setOwnCurrency;
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -277,11 +297,46 @@ export function useProfitChecker() {
     if (!result || !usdInr) return null;
     return Math.round(result.profitUsd * usdInr);
   }, [result, usdInr]);
+  const isActive = options.active !== false;
   useEffect(() => {
-    if (!titleName || titleProfitInr === null) return;
+    if (!isActive || !titleName || titleProfitInr === null) return;
     const sign = titleProfitInr > 0 ? "+" : titleProfitInr < 0 ? "-" : "";
     document.title = `${titleName} ${sign}₹${Math.abs(titleProfitInr).toLocaleString("en-IN")}`;
-  }, [titleName, titleProfitInr]);
+  }, [isActive, titleName, titleProfitInr]);
+
+  // Report inputs (for saving the tab) and label / ROI (for the tab bar).
+  useEffect(() => {
+    optsRef.current.onInputs?.({
+      ca,
+      amount,
+      amountUnit,
+      buyMcInput,
+      buyMcUnit,
+      targetMcInput,
+      targetMcUnit,
+      buyPriorityFee,
+      buyBribeFee,
+      sellPriorityFee,
+      sellBribeFee,
+    });
+  }, [
+    ca,
+    amount,
+    amountUnit,
+    buyMcInput,
+    buyMcUnit,
+    targetMcInput,
+    targetMcUnit,
+    buyPriorityFee,
+    buyBribeFee,
+    sellPriorityFee,
+    sellBribeFee,
+  ]);
+  const metaLabel = token?.symbol?.trim() || token?.name?.trim() || null;
+  const metaRoi = result ? result.roiPercent : null;
+  useEffect(() => {
+    optsRef.current.onMeta?.({ label: metaLabel, roi: metaRoi });
+  }, [metaLabel, metaRoi]);
 
   const pasteFromClipboard = useCallback(async () => {
     try {

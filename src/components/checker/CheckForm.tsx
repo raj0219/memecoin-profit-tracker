@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ClipboardPaste, Loader2, Rocket } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -86,11 +87,12 @@ export function CheckForm({
   onCheck,
   onPaste,
 }: Props) {
+  const uid = useId().replace(/:/g, "");
   const caInvalid = ca.trim().length > 0 && !isValidSolanaAddress(ca);
   const targetMc = parseCompactNumber(`${targetMcInput}${targetMcUnit}`);
 
   return (
-    <section id="checker" className="glass rounded-3xl p-5 sm:p-6">
+    <section id={`${uid}-checker`} className="glass rounded-3xl p-5 sm:p-6">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
         <h2 className="font-display truncate text-lg font-bold">Your position</h2>
         <span className="num shrink-0 rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-[11px] text-muted-foreground">
@@ -106,10 +108,10 @@ export function CheckForm({
         }}
       >
         <div className="space-y-1.5">
-          <Label htmlFor="ca">Solana Contract Address</Label>
+          <Label htmlFor={`${uid}-ca`}>Solana Contract Address</Label>
           <div className="flex gap-2">
             <Input
-              id="ca"
+              id={`${uid}-ca`}
               value={ca}
               onChange={(e) => setCa(e.target.value)}
               placeholder="Paste token CA"
@@ -138,10 +140,10 @@ export function CheckForm({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="amount">Investment</Label>
+          <Label htmlFor={`${uid}-amount`}>Investment</Label>
           <div className="flex gap-2">
             <Input
-              id="amount"
+              id={`${uid}-amount`}
               inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -169,10 +171,10 @@ export function CheckForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="buymc">Buy Market Cap</Label>
+            <Label htmlFor={`${uid}-buymc`}>Buy Market Cap</Label>
              <div className="flex gap-2">
                <Input
-                 id="buymc"
+                 id={`${uid}-buymc`}
                  value={buyMcInput}
                  onChange={(e) => setBuyMcInput(e.target.value)}
                  placeholder="53"
@@ -195,10 +197,10 @@ export function CheckForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="custom-target">Target Market Cap</Label>
+            <Label htmlFor={`${uid}-custom-target`}>Target Market Cap</Label>
             <div className="flex gap-2">
               <Input
-                id="custom-target"
+                id={`${uid}-custom-target`}
                 value={targetMcInput}
                 onChange={(e) => setTargetMcInput(e.target.value)}
                 placeholder="750"
@@ -244,9 +246,9 @@ export function CheckForm({
           <div className="mt-3">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="buy-priority-fee">Buy Priority Fee (SOL)</Label>
+            <Label htmlFor={`${uid}-buy-priority-fee`}>Buy Priority Fee (SOL)</Label>
             <Input
-              id="buy-priority-fee"
+              id={`${uid}-buy-priority-fee`}
               inputMode="decimal"
               value={buyPriorityFee}
               onChange={(e) => setBuyPriorityFee(e.target.value)}
@@ -256,9 +258,9 @@ export function CheckForm({
             
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="buy-bribe-fee">Buy Bribe Fee (SOL)</Label>
+            <Label htmlFor={`${uid}-buy-bribe-fee`}>Buy Bribe Fee (SOL)</Label>
             <Input
-              id="buy-bribe-fee"
+              id={`${uid}-buy-bribe-fee`}
               inputMode="decimal"
               value={buyBribeFee}
               onChange={(e) => setBuyBribeFee(e.target.value)}
@@ -268,9 +270,9 @@ export function CheckForm({
             
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="sell-priority-fee">Sell Priority Fee (SOL)</Label>
+            <Label htmlFor={`${uid}-sell-priority-fee`}>Sell Priority Fee (SOL)</Label>
             <Input
-              id="sell-priority-fee"
+              id={`${uid}-sell-priority-fee`}
               inputMode="decimal"
               value={sellPriorityFee}
               onChange={(e) => setSellPriorityFee(e.target.value)}
@@ -280,9 +282,9 @@ export function CheckForm({
             
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="sell-bribe-fee">Sell Bribe Fee (SOL)</Label>
+            <Label htmlFor={`${uid}-sell-bribe-fee`}>Sell Bribe Fee (SOL)</Label>
             <Input
-              id="sell-bribe-fee"
+              id={`${uid}-sell-bribe-fee`}
               inputMode="decimal"
               value={sellBribeFee}
               onChange={(e) => setSellBribeFee(e.target.value)}

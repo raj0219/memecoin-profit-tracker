@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import { CoinTabs, type TabMeta } from "@/components/checker/CoinTabs";
 import { CheckForm } from "@/components/checker/CheckForm";
 import { DiagnosticsDialog } from "@/components/checker/DiagnosticsDialog";
 import { LiveChart } from "@/components/checker/LiveChart";
@@ -13,6 +14,15 @@ import { TargetSection } from "@/components/checker/TargetSection";
 import { TokenAnalysis } from "@/components/checker/TokenAnalysis";
 import { WalletTracker } from "@/components/checker/WalletTracker";
 import { useProfitChecker } from "@/hooks/useProfitChecker";
+import { getFxRate, getSolPrice } from "@/lib/market-data.functions";
+import {
+  loadTabState,
+  MAX_TABS,
+  newTabId,
+  saveTabState,
+  type SavedInputs,
+  type SavedTab,
+} from "@/lib/tabs";
 import { formatInr } from "@/lib/profit";
 
 const TITLE = "Solana Memecoin Profit Checker — Live INR P/L & Target Calculator";
@@ -36,60 +46,49 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  return <CheckerPage />;
+  return <CoinsPage />;
 }
 
-function CheckerPage() {
-  const c = useProfitChecker();
+type PanelProps = {
+  id: string;
+  initial: Partial<SavedInputs>;
+  active: boolean;
+  currency: string;
+  setCurrency: (v: string) => void;
+  onInputs: (id: string, inputs: SavedInputs) => void;
+  onMeta: (id: string, meta: TabMeta) => void;
+};
+
+/** One coin: its own inputs, live data, chart and rug check. */
+const CheckerPanel = memo(function CheckerPanel({
+  id,
+  initial,
+  active,
+  currency,
+  setCurrency,
+  onInputs,
+  onMeta,
+}: PanelProps) {
+  const c = useProfitChecker({
+    initial,
+    active,
+    currency,
+    setCurrency,
+    onInputs: (i) => onInputs(id, i),
+    onMeta: (m) => onMeta(id, m),
+  });
   const [tick, setTick] = useState(0);
 
   // Drives the "updated x ago" labels.
   useEffect(() => {
-    const id = window.setInterval(() => setTick((t) => t + 1), 5000);
-    return () => window.clearInterval(id);
+    const t = window.setInterval(() => setTick((n) => n + 1), 5000);
+    return () => window.clearInterval(t);
   }, []);
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="size-10 rounded-xl bg-gradient-brand" aria-hidden="true" />
-          <div>
-            <h1 className="font-display text-lg font-extrabold leading-tight tracking-tight">
-              Profit Pal
-            </h1>
-            <p className="text-xs text-muted-foreground">Solana memecoin profit checker</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="num inline-flex items-center gap-2 rounded-full border border-border bg-white/5 px-3.5 py-2 text-xs text-muted-foreground">
-            <span className="size-2 rounded-full bg-profit shadow-[0_0_10px_var(--color-profit)]" />
-            {c.solPrice && c.usdInr
-              ? `Live · 1 SOL = ${formatInr(c.solPrice * c.usdInr)} · $${c.solPrice.toFixed(2)}`
-              : "Loading live SOL price…"}
-          </span>
-          <div
-            role="group"
-            aria-label="Display currency"
-            className="flex rounded-full border border-border bg-white/5 p-1 text-xs font-semibold"
-          >
-            {["INR", "USD", "SOL"].map((code) => (
-              <button
-                key={code}
-                type="button"
-                aria-pressed={c.displayCurrency === code}
-                onClick={() => c.setDisplayCurrency(code)}
-                className={
-                  c.displayCurrency === code
-                    ? "rounded-full bg-gradient-brand px-4 py-1.5 text-primary-foreground"
-                    : "rounded-full px-4 py-1.5 text-muted-foreground hover:text-foreground"
-                }
-              >
-                {code}
-              </button>
-            ))}
-          </div>
-          <DiagnosticsDialog
+    <div>
+      <div className="mt-3 flex justify-end">
+        <DiagnosticsDialog
             ca={c.ca}
             amount={c.amount}
             amountUnit={c.amountUnit}
@@ -108,10 +107,9 @@ function CheckerPage() {
             currentMarketCap={c.currentMarketCap}
             calculationReady={Boolean(c.result)}
           />
-        </div>
-      </header>
+      </div>
 
-      <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)]">
+      <div className="mt-3 grid items-start gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)]">
         {/* Left: position form + token */}
         <div className="space-y-5">
           <CheckForm
@@ -180,6 +178,7 @@ function CheckerPage() {
                 c.token.pairAddress ? (
                   <LiveChart
                     pairAddress={c.token.pairAddress}
+                    paused={!active}
                     mint={c.token.address}
                     solPriceUsd={c.solPrice}
                     priceUsd={c.token.priceUsd}
@@ -237,6 +236,188 @@ function CheckerPage() {
           not financial advice.
         </p>
       </section>
+    </div>
+  );
+});
+
+function CoinsPage() {
+  const [ready, setReady] = useState(false);
+  const [tabs, setTabs] = useState<SavedTab[]>([{ id: "first", inputs: {} }]);
+  const [activeId, setActiveId] = useState("first");
+  const [currency, setCurrency] = useState("INR");
+  const [meta, setMeta] = useState<Record<string, TabMeta | undefined>>({});
+  const [solPrice, setSolPrice] = useState<number | null>(null);
+  const [usdInr, setUsdInr] = useState<number | null>(null);
+
+  const inputsRef = useRef<Record<string, SavedInputs>>({});
+  const stateRef = useRef({ tabs, activeId, currency });
+  stateRef.current = { tabs, activeId, currency };
+  const saveTimer = useRef<number | undefined>(undefined);
+
+  // Restore saved tabs after mount (keeps server and first client render identical).
+  useEffect(() => {
+    const saved = loadTabState();
+    if (saved) {
+      setTabs(saved.tabs);
+      setActiveId(saved.activeId);
+      setCurrency(saved.currency);
+    }
+    setReady(true);
+  }, []);
+
+  const persist = useCallback(() => {
+    const st = stateRef.current;
+    saveTabState({
+      tabs: st.tabs.map((t) => ({ id: t.id, inputs: inputsRef.current[t.id] ?? t.inputs })),
+      activeId: st.activeId,
+      currency: st.currency,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (ready) persist();
+  }, [ready, tabs, activeId, currency, persist]);
+
+  const onInputs = useCallback(
+    (id: string, inputs: SavedInputs) => {
+      inputsRef.current[id] = inputs;
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(persist, 300);
+    },
+    [persist],
+  );
+  const onMeta = useCallback((id: string, m: TabMeta) => {
+    setMeta((prev) => {
+      const p = prev[id];
+      return p && p.label === m.label && p.roi === m.roi ? prev : { ...prev, [id]: m };
+    });
+  }, []);
+
+  // Shared header numbers (SOL price + USD/INR).
+  useEffect(() => {
+    let cancelled = false;
+    const sol = async () => {
+      const r = await getSolPrice({});
+      if (!cancelled && r.ok) setSolPrice(r.priceUsd);
+    };
+    const fx = async () => {
+      const r = await getFxRate({});
+      if (!cancelled && r.ok) setUsdInr(r.usdInr);
+    };
+    void sol();
+    void fx();
+    const a = window.setInterval(() => void sol(), 60_000);
+    const b = window.setInterval(() => void fx(), 300_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(a);
+      window.clearInterval(b);
+    };
+  }, []);
+
+  const addTab = useCallback(() => {
+    if (stateRef.current.tabs.length >= MAX_TABS) return;
+    const id = newTabId();
+    setTabs((t) => [...t, { id, inputs: {} }]);
+    setActiveId(id);
+  }, []);
+
+  const closeTab = useCallback((id: string) => {
+    const st = stateRef.current;
+    const hasData = Boolean((inputsRef.current[id]?.ca ?? st.tabs.find((t) => t.id === id)?.inputs.ca)?.trim());
+    if (hasData && !window.confirm("Close this coin tab? Its inputs will be lost.")) return;
+    delete inputsRef.current[id];
+    setMeta((m) => {
+      const { [id]: _gone, ...rest } = m;
+      return rest;
+    });
+    if (st.tabs.length === 1) {
+      const fresh = newTabId();
+      setTabs([{ id: fresh, inputs: {} }]);
+      setActiveId(fresh);
+      return;
+    }
+    const i = st.tabs.findIndex((t) => t.id === id);
+    const next = st.tabs[i + 1] ?? st.tabs[i - 1];
+    setTabs(st.tabs.filter((t) => t.id !== id));
+    if (st.activeId === id && next) setActiveId(next.id);
+  }, []);
+
+  return (
+    <main className="mx-auto w-full max-w-7xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="size-10 rounded-xl bg-gradient-brand" aria-hidden="true" />
+          <div>
+            <h1 className="font-display text-lg font-extrabold leading-tight tracking-tight">
+              Profit Pal
+            </h1>
+            <p className="text-xs text-muted-foreground">Solana memecoin profit checker</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="num inline-flex items-center gap-2 rounded-full border border-border bg-white/5 px-3.5 py-2 text-xs text-muted-foreground">
+            <span className="size-2 rounded-full bg-profit shadow-[0_0_10px_var(--color-profit)]" />
+            {solPrice && usdInr
+              ? `Live · 1 SOL = ${formatInr(solPrice * usdInr)} · $${solPrice.toFixed(2)}`
+              : "Loading live SOL price…"}
+          </span>
+          <div
+            role="group"
+            aria-label="Display currency"
+            className="flex rounded-full border border-border bg-white/5 p-1 text-xs font-semibold"
+          >
+            {["INR", "USD", "SOL"].map((code) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={currency === code}
+                onClick={() => setCurrency(code)}
+                className={
+                  currency === code
+                    ? "rounded-full bg-gradient-brand px-4 py-1.5 text-primary-foreground"
+                    : "rounded-full px-4 py-1.5 text-muted-foreground hover:text-foreground"
+                }
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <div className="mt-5">
+        <CoinTabs
+          tabs={tabs.map((t) => ({ id: t.id, ca: inputsRef.current[t.id]?.ca ?? t.inputs.ca ?? "" }))}
+          activeId={activeId}
+          meta={meta}
+          onSelect={setActiveId}
+          onAdd={addTab}
+          onClose={closeTab}
+        />
+      </div>
+
+      {ready
+        ? tabs.map((t) => (
+            <div
+              key={t.id}
+              role="tabpanel"
+              id={`coin-panel-${t.id}`}
+              aria-labelledby={`coin-tab-${t.id}`}
+              className={t.id === activeId ? "" : "hidden"}
+            >
+              <CheckerPanel
+                id={t.id}
+                initial={t.inputs}
+                active={t.id === activeId}
+                currency={currency}
+                setCurrency={setCurrency}
+                onInputs={onInputs}
+                onMeta={onMeta}
+              />
+            </div>
+          ))
+        : null}
     </main>
   );
 }

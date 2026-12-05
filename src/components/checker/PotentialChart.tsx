@@ -1,3 +1,4 @@
+import { useId } from "react";
 import {
   Area,
   AreaChart,
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function PotentialChart({ buyMarketCap, targets }: Props) {
+  const gid = `pf-${useId().replace(/:/g, "")}`;
   const data = [
     { mc: buyMarketCap, value: targets[0] ? targets[0].initialUsd : 0 },
     ...targets
@@ -33,7 +35,7 @@ export function PotentialChart({ buyMarketCap, targets }: Props) {
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <defs>
-              <linearGradient id="portfolioFill" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--color-brand)" stopOpacity={0.55} />
                 <stop offset="100%" stopColor="var(--color-brand)" stopOpacity={0.02} />
               </linearGradient>
@@ -71,7 +73,7 @@ export function PotentialChart({ buyMarketCap, targets }: Props) {
               dataKey="value"
               stroke="var(--color-brand)"
               strokeWidth={2}
-              fill="url(#portfolioFill)"
+              fill={`url(#${gid})`}
               dot={{ r: 3, fill: "var(--color-brand-2)" }}
             />
           </AreaChart>

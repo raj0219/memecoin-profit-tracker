@@ -49,6 +49,8 @@ type Props = {
   mint?: string;
   /** Live SOL/USD price, used to convert stream market cap (in SOL) to USD. */
   solPriceUsd?: number | null;
+  /** Hidden tab: stop network (poll + socket); candles already drawn are kept. */
+  paused?: boolean;
 };
 
 function geckoUrl(pool: string, tf: TF, limit: number) {
@@ -78,6 +80,7 @@ export function LiveChart({
   targetMarketCap,
   mint,
   solPriceUsd,
+  paused = false,
 }: Props) {
   const [tf, setTf] = useState<TF>("1s");
   const [mode, setMode] = useState<Mode>("mc");
@@ -85,6 +88,7 @@ export function LiveChart({
   const [updated, setUpdated] = useState<number | null>(null);
   const [stream, setStream] = useState<"off" | "connecting" | "trades">("off");
   const lastWsAt = useRef(0);
+  const pausedRef = useRef(false);
   const solRef = useRef<number | null>(null);
 
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -104,6 +108,7 @@ export function LiveChart({
   secondsRef.current = tf === "1s";
   tfRef.current = tf;
   solRef.current = solPriceUsd ?? null;
+  pausedRef.current = paused;
 
   const toPoint = (b: Bar): CandlestickData<UTCTimestamp> => {
     const k = modeRef.current === "mc" ? ratioRef.current : 1;
@@ -237,7 +242,7 @@ export function LiveChart({
       let failures = 0;
       const sample = async () => {
         if (stop) return;
-        if (!document.hidden) {
+        if (!document.hidden && !pausedRef.current) {
           try {
             const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
             if (res.status === 429) throw new Error("RATE");
@@ -293,7 +298,7 @@ export function LiveChart({
 
     const tick = async (first: boolean) => {
       if (stop) return;
-      if (document.hidden && !first) {
+      if ((document.hidden || pausedRef.current) && !first) {
         timer = window.setTimeout(() => void tick(false), POLL_MS);
         return;
       }
@@ -328,7 +333,7 @@ export function LiveChart({
 
   // Real-time trades (pump.fun tokens): every trade moves the live candle instantly.
   useEffect(() => {
-    if (!mint || typeof WebSocket === "undefined") return;
+    if (!mint || paused || typeof WebSocket === "undefined") return;
     let stop = false;
     let ws: WebSocket | null = null;
     let retry: number | undefined;
@@ -385,7 +390,7 @@ export function LiveChart({
       setStream("off");
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mint]);
+  }, [mint, paused]);
 
   const pill = (active: boolean) =>
     cn(

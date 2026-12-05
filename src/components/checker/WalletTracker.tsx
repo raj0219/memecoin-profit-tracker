@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useId } from "react";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Loader2, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ type Props = {
 };
 
 export function WalletTracker({ usdInr, onTrack, tick }: Props) {
+  const uid = useId().replace(/:/g, "");
   const [wallet, setWallet] = useState("");
   const [active, setActive] = useState("");
   const [trades, setTrades] = useState<WalletTrade[]>([]);
@@ -99,10 +100,10 @@ export function WalletTracker({ usdInr, onTrack, tick }: Props) {
       </div>
 
       <div className="mt-3 space-y-2">
-        <Label htmlFor="wallet">Public Solana wallet address</Label>
+        <Label htmlFor={`${uid}-wallet`}>Public Solana wallet address</Label>
         <div className="flex gap-2">
           <Input
-            id="wallet"
+            id={`${uid}-wallet`}
             value={wallet}
             onChange={(e) => setWallet(e.target.value)}
             placeholder="Your Axiom wallet public address"
