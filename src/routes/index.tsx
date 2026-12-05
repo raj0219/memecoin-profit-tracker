@@ -24,6 +24,7 @@ import {
   type SavedTab,
 } from "@/lib/tabs";
 import { formatInr } from "@/lib/profit";
+import { parsePositions, toInputs, type ExtPosition } from "@/lib/extension-sync";
 
 const TITLE = "Solana Memecoin Profit Checker — Live INR P/L & Target Calculator";
 const DESCRIPTION =
@@ -249,7 +250,11 @@ function CoinsPage() {
   const [solPrice, setSolPrice] = useState<number | null>(null);
   const [usdInr, setUsdInr] = useState<number | null>(null);
 
+  const [revs, setRevs] = useState<Record<string, number>>({});
+  const [extOn, setExtOn] = useState(false);
   const inputsRef = useRef<Record<string, SavedInputs>>({});
+  const readyRef = useRef(false);
+  readyRef.current = ready;
   const stateRef = useRef({ tabs, activeId, currency });
   stateRef.current = { tabs, activeId, currency };
   const saveTimer = useRef<number | undefined>(undefined);
@@ -314,6 +319,62 @@ function CoinsPage() {
       window.clearInterval(b);
     };
   }, []);
+
+  // Positions pushed by the Axiom browser extension: create or update the matching coin tab.
+  const pendingExt = useRef<ExtPosition[] | null>(null);
+  const lastExt = useRef<Record<string, string>>({});
+  const applyExt = useCallback((list: ExtPosition[]) => {
+    for (const p of list) {
+      const sig = `${p.mint}|${p.amount}|${p.unit}|${p.entryMc}`;
+      if (lastExt.current[p.mint] === sig) continue;
+      lastExt.current[p.mint] = sig;
+      const patch = toInputs(p);
+      const st = stateRef.current;
+      const curCa = (t: SavedTab) => (inputsRef.current[t.id]?.ca ?? t.inputs.ca ?? "").trim();
+      const existing = st.tabs.find((t) => curCa(t) === p.mint);
+      if (existing) {
+        const merged = { ...(inputsRef.current[existing.id] ?? existing.inputs), ...patch } as SavedInputs;
+        inputsRef.current[existing.id] = merged;
+        setTabs((ts) => ts.map((t) => (t.id === existing.id ? { ...t, inputs: merged } : t)));
+        setRevs((r) => ({ ...r, [existing.id]: (r[existing.id] ?? 0) + 1 }));
+        continue;
+      }
+      const blank = st.tabs.find((t) => !curCa(t));
+      if (blank) {
+        const merged = { ...(inputsRef.current[blank.id] ?? blank.inputs), ...patch } as SavedInputs;
+        inputsRef.current[blank.id] = merged;
+        setTabs((ts) => ts.map((t) => (t.id === blank.id ? { ...t, inputs: merged } : t)));
+        setRevs((r) => ({ ...r, [blank.id]: (r[blank.id] ?? 0) + 1 }));
+        setActiveId(blank.id);
+      } else if (st.tabs.length < MAX_TABS) {
+        const id = newTabId();
+        inputsRef.current[id] = patch as SavedInputs;
+        setTabs((ts) => [...ts, { id, inputs: patch }]);
+        setActiveId(id);
+      }
+    }
+  }, []);
+  useEffect(() => {
+    if (ready && pendingExt.current) {
+      applyExt(pendingExt.current);
+      pendingExt.current = null;
+    }
+  }, [ready, applyExt]);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { source?: string; type?: string } | null;
+      if (d?.source === "profit-pal-ext" && d.type === "ready") setExtOn(true);
+      const list = parsePositions(e.data);
+      if (!list.length) return;
+      setExtOn(true);
+      if (!readyRef.current) pendingExt.current = list;
+      else applyExt(list);
+    };
+    window.addEventListener("message", onMsg);
+    window.postMessage({ source: "profit-pal-app", type: "hello" }, window.location.origin);
+    return () => window.removeEventListener("message", onMsg);
+  }, [applyExt]);
 
   const addTab = useCallback(() => {
     if (stateRef.current.tabs.length >= MAX_TABS) return;
@@ -386,6 +447,11 @@ function CoinsPage() {
         </div>
       </header>
 
+      {extOn ? (
+        <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-300">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Axiom extension connected — positions sync here automatically
+        </p>
+      ) : null}
       <div className="mt-5">
         <CoinTabs
           tabs={tabs.map((t) => ({ id: t.id, ca: inputsRef.current[t.id]?.ca ?? t.inputs.ca ?? "" }))}
@@ -400,7 +466,7 @@ function CoinsPage() {
       {ready
         ? tabs.map((t) => (
             <div
-              key={t.id}
+              key={`${t.id}:${revs[t.id] ?? 0}`}
               role="tabpanel"
               id={`coin-panel-${t.id}`}
               aria-labelledby={`coin-tab-${t.id}`}
