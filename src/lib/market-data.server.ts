@@ -322,6 +322,88 @@ function pairForToken(pair: DexPair, address: string): DexPair | null {
   };
 }
 
+const PUMP_SUPPLY = 1_000_000_000;
+
+/**
+ * Brand-new pump.fun / PumpSwap pairs often show up on DEX Screener before it has a USD price
+ * (only the SOL-denominated price). Derive the USD price from SOL so the token still loads.
+ */
+function withDerivedPrice(pair: DexPair, solUsd: number | null): DexPair {
+  if (num(pair.priceUsd) !== null) return pair;
+  const native = num(pair.priceNative);
+  const quoteIsSol = pair.quoteToken?.address === SOL_MINT;
+  if (native === null || native <= 0 || !quoteIsSol || solUsd === null) return pair;
+  const priceUsd = native * solUsd;
+  const isPump = /pump/i.test(pair.dexId ?? "");
+  return {
+    ...pair,
+    priceUsd: String(priceUsd),
+    fdv: pair.fdv ?? (isPump ? priceUsd * PUMP_SUPPLY : undefined),
+    marketCap: pair.marketCap ?? (isPump ? priceUsd * PUMP_SUPPLY : undefined),
+  };
+}
+
+type GeckoToken = {
+  data?: { attributes?: Record<string, unknown> };
+  included?: { type?: string; attributes?: Record<string, unknown>; relationships?: { dex?: { data?: { id?: string } } } }[];
+};
+const geckoCache = new Map<string, { at: number; pair: DexPair | null }>();
+
+/** Last resort when DEX Screener has no usable pair: GeckoTerminal's public token endpoint. */
+async function geckoFallback(address: string): Promise<DexPair | null> {
+  const key = address.toLowerCase();
+  const hit = geckoCache.get(key);
+  if (hit && Date.now() - hit.at < 8_000) return hit.pair;
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8_000);
+    const res = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/${CHAIN}/tokens/${address}?include=top_pools`,
+      { headers: { accept: "application/json" }, signal: ctl.signal },
+    ).finally(() => clearTimeout(t));
+    if (!res.ok) return null;
+    const j = (await res.json()) as GeckoToken;
+    const a = j.data?.attributes;
+    const price = num(a?.["price_usd"]);
+    if (!a || price === null) {
+      geckoCache.set(key, { at: Date.now(), pair: null });
+      return null;
+    }
+    const pool = (j.included ?? []).find((x) => x.type === "pool");
+    const poolAddr = typeof pool?.attributes?.["address"] === "string" ? (pool.attributes["address"] as string) : "";
+    const vol = (a["volume_usd"] ?? {}) as Record<string, unknown>;
+    const dexId = pool?.relationships?.dex?.data?.id ?? "geckoterminal";
+    const pair: DexPair = {
+      chainId: CHAIN,
+      dexId,
+      ...(poolAddr ? { url: `https://www.geckoterminal.com/solana/pools/${poolAddr}` } : {}),
+      pairAddress: poolAddr,
+      baseToken: {
+        address,
+        name: typeof a["name"] === "string" ? (a["name"] as string) : "Unknown",
+        symbol: typeof a["symbol"] === "string" ? (a["symbol"] as string) : "???",
+      },
+      quoteToken: { address: SOL_MINT, name: "Wrapped SOL", symbol: "SOL" },
+      priceUsd: String(price),
+      fdv: num(a["fdv_usd"]) ?? undefined,
+      marketCap: num(a["market_cap_usd"]) ?? undefined,
+      liquidity: { usd: num(a["total_reserve_in_usd"]) ?? 0 },
+      volume: { h24: num(vol["h24"]) ?? 0 },
+    };
+    geckoCache.set(key, { at: Date.now(), pair });
+    return pair;
+  } catch {
+    return null;
+  }
+}
+
+async function geckoResult(address: string, fallbackError: string): Promise<TokenDataResult> {
+  const pair = await geckoFallback(address);
+  if (!pair) return { ok: false, error: fallbackError };
+  const token = toTokenData(pair, [pair], address);
+  return token ? { ok: true, token } : { ok: false, error: fallbackError };
+}
+
 /**
  * Loads live token data for a Solana token.
  * When `pinnedPair` is supplied we refresh only that pair so the panel never
@@ -359,20 +441,27 @@ export async function loadTokenData(
     }
 
     const pairs = await fetchTokenPairs(address, 15_000);
-    if (pairs.length === 0) return { ok: false, error: NOT_INDEXED };
+    if (pairs.length === 0) return await geckoResult(address, NOT_INDEXED);
 
     const matching = pairs.filter((pair) => pairContainsToken(pair, address));
-    if (matching.length === 0) return { ok: false, error: NOT_INDEXED };
+    if (matching.length === 0) return await geckoResult(address, NOT_INDEXED);
 
     const baseMatches = matching.filter((pair) => pair.baseToken?.address?.toLowerCase() === address.toLowerCase());
     const relevantPairs = (baseMatches.length ? baseMatches : matching)
       .map((pair) => pairForToken(pair, address))
       .filter((pair): pair is DexPair => pair !== null);
-    const pricedPairs = relevantPairs.filter((pair) => num(pair.priceUsd) !== null);
-    if (pricedPairs.length === 0) return { ok: false, error: NO_TRADING_PAIR };
+    let solUsd: number | null = null;
+    if (relevantPairs.some((pair) => num(pair.priceUsd) === null)) {
+      const sol = await loadSolPrice();
+      solUsd = sol.ok ? sol.priceUsd : null;
+    }
+    const pricedPairs = relevantPairs
+      .map((pair) => withDerivedPrice(pair, solUsd))
+      .filter((pair) => num(pair.priceUsd) !== null);
+    if (pricedPairs.length === 0) return await geckoResult(address, NO_TRADING_PAIR);
 
     const best = bestPair(pricedPairs);
-    if (!best) return { ok: false, error: NO_TRADING_PAIR };
+    if (!best) return await geckoResult(address, NO_TRADING_PAIR);
     tokenPairsMetaCache.set(address.toLowerCase(), { at: Date.now(), pairs: pricedPairs });
     const token = toTokenData(best, pricedPairs, address);
     if (!token) return { ok: false, error: NO_TRADING_PAIR };
