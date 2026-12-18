@@ -8,7 +8,7 @@ import { formatCompactUsd, formatInr, formatUsd, timeAgo } from "@/lib/profit";
 
 export const Route = createFileRoute("/highs")({
   head: () => ({
-    meta: [{ title: "Peak profits · Profit Pal" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Peak profits · Pilot" }, { name: "robots", content: "noindex" }],
   }),
   component: HighsPage,
 });

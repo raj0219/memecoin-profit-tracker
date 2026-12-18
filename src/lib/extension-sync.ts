@@ -1,4 +1,4 @@
-/** Receives positions from the "Profit Pal for Axiom" browser extension (via window.postMessage). */
+/** Receives positions from the "Pilot for Axiom" browser extension (via window.postMessage). */
 import type { SavedInputs } from "@/lib/tabs";
 
 export type ExtPosition = {

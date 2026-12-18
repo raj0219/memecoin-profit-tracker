@@ -81,14 +81,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Solana Memecoin Profit Checker | Live P/L" },
+      { title: "Pilot — Solana Memecoin Profit Tracker" },
       {
         name: "description",
         content:
           "Check Solana memecoin profit and loss with live market data, INR values, target market caps, and wallet tracking.",
       },
-      { name: "author", content: "Profit Pal" },
-      { property: "og:title", content: "Solana Memecoin Profit Checker | Live P/L" },
+      { name: "author", content: "Pilot" },
+      { property: "og:title", content: "Pilot — Solana Memecoin Profit Tracker" },
       {
         property: "og:description",
         content:
@@ -108,6 +108,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap",
       },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/favicon.png" },
     ],

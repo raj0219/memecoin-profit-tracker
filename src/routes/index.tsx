@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import { Logo } from "@/components/Logo";
 import { CoinTabs, type TabMeta } from "@/components/checker/CoinTabs";
 import { CheckForm } from "@/components/checker/CheckForm";
 import { DiagnosticsDialog } from "@/components/checker/DiagnosticsDialog";
@@ -28,7 +29,7 @@ import { formatInr } from "@/lib/profit";
 import { parseLiveMessage, setLiveMcs } from "@/lib/live-mc";
 import { parsePositions, toInputs, type ExtPosition } from "@/lib/extension-sync";
 
-const TITLE = "Solana Memecoin Profit Checker — Live INR P/L & Target Calculator";
+const TITLE = "Pilot — Solana Memecoin Profit Tracker (Live INR P/L)";
 const DESCRIPTION =
   "Paste a Solana contract address, enter your SOL investment and buy market cap, and track live profit in INR, ROI and target market-cap values.";
 
@@ -429,10 +430,10 @@ function CoinsPage() {
     <main className="mx-auto w-full max-w-7xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="size-10 rounded-xl bg-gradient-brand" aria-hidden="true" />
+          <Logo size={40} />
           <div>
             <h1 className="font-display text-lg font-extrabold leading-tight tracking-tight">
-              Profit Pal
+              Pilot
             </h1>
             <p className="text-xs text-muted-foreground">Solana memecoin profit checker</p>
           </div>
