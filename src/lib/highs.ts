@@ -12,19 +12,19 @@ export type HighEntry = {
   solInvested: number | null;
   peakProfitUsd: number | null; // null until a position is entered
   peakMultiple: number | null;
+  /** When this trade started; the peak only counts from here. */
+  enteredAt: number | null;
   updatedAt: number;
 };
 
 export type HighsState = {
   entries: Record<string, HighEntry>;
-  /** Coins whose past candle history must not be re-counted after a reset. */
-  blocked: string[];
   resetAt: number | null;
   since: number; // when tracking (re)started
 };
 
-const KEY = "profit-pal:highs:v1";
-const EMPTY: HighsState = { entries: {}, blocked: [], resetAt: null, since: 0 };
+const KEY = "profit-pal:highs:v2"; // v2: peak counted since entry, not lifetime
+const EMPTY: HighsState = { entries: {}, resetAt: null, since: 0 };
 const subs = new Set<() => void>();
 let cacheRaw: string | null | undefined;
 let cacheVal: HighsState = EMPTY;
@@ -44,7 +44,6 @@ function read(): HighsState {
       p && typeof p === "object"
         ? {
             entries: p.entries && typeof p.entries === "object" ? p.entries : {},
-            blocked: Array.isArray(p.blocked) ? p.blocked.filter((x): x is string => typeof x === "string") : [],
             resetAt: typeof p.resetAt === "number" ? p.resetAt : null,
             since: typeof p.since === "number" ? p.since : 0,
           }
@@ -68,39 +67,33 @@ function write(next: HighsState): void {
 }
 
 export const getHighs = (): HighsState => read();
-export const getAthMc = (mint: string): number | null => read().entries[mint]?.athMc ?? null;
-export const isSeedBlocked = (mint: string): boolean => read().blocked.includes(mint);
+export const getHigh = (mint: string): HighEntry | null => read().entries[mint] ?? null;
 
-export function recordHigh(
-  e: Omit<HighEntry, "updatedAt" | "athMc"> & { athMc: number },
-): void {
+export function recordHigh(e: Omit<HighEntry, "updatedAt">): void {
   const s = read();
   const old = s.entries[e.mint];
-  const athMc = Math.max(old?.athMc ?? 0, e.athMc);
-  const next: HighEntry = { ...e, athMc, updatedAt: Date.now() };
   if (
     old &&
-    old.athMc === next.athMc &&
-    old.peakProfitUsd === next.peakProfitUsd &&
-    old.buyMc === next.buyMc &&
-    old.solInvested === next.solInvested &&
-    old.imageUrl === next.imageUrl
+    old.athMc === e.athMc &&
+    old.peakProfitUsd === e.peakProfitUsd &&
+    old.buyMc === e.buyMc &&
+    old.solInvested === e.solInvested &&
+    old.enteredAt === e.enteredAt &&
+    old.imageUrl === e.imageUrl
   )
     return;
-  write({ ...s, since: s.since || Date.now(), entries: { ...s.entries, [e.mint]: next } });
+  write({ ...s, since: s.since || Date.now(), entries: { ...s.entries, [e.mint]: { ...e, updatedAt: Date.now() } } });
 }
 
 export function removeHigh(mint: string): void {
   const s = read();
   const { [mint]: _gone, ...rest } = s.entries;
-  write({ ...s, entries: rest, blocked: s.blocked.includes(mint) ? s.blocked : [...s.blocked, mint] });
+  write({ ...s, entries: rest });
 }
 
-/** Start from zero: forget every coin's high and stop old candle history from coming back. */
+/** Start from zero: forget every coin's peak. Open coins restart counting from their price right now. */
 export function resetHighs(): void {
-  const s = read();
-  const blocked = Array.from(new Set([...s.blocked, ...Object.keys(s.entries)]));
-  write({ entries: {}, blocked, resetAt: Date.now(), since: Date.now() });
+  write({ entries: {}, resetAt: Date.now(), since: Date.now() });
 }
 
 if (typeof window !== "undefined") {

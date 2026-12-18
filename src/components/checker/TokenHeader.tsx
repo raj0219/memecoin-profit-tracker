@@ -11,7 +11,14 @@ type Props = {
   athMc: number | null;
   athResult: ProfitResult | null;
   buyMarketCap: number | null;
+  enteredAt: number | null;
+  onSetEnteredAt: (ts: number) => void;
 };
+
+function toLocalInput(ts: number): string {
+  const d = new Date(ts - new Date(ts).getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
+}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -35,7 +42,9 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** Coin name, copyable contract address and all-time-high profit — shown above everything else. */
-export function TokenHeader({ token, ca, currency, fxRates, athMc, athResult, buyMarketCap }: Props) {
+export function TokenHeader({ token, ca, currency, fxRates, athMc, athResult, buyMarketCap, enteredAt, onSetEnteredAt }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -97,11 +106,12 @@ export function TokenHeader({ token, ca, currency, fxRates, athMc, athResult, bu
         </div>
       </div>
 
-      {athMc !== null ? (
-        <div className="flex items-center gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-2.5">
+      {athMc !== null && enteredAt ? (
+        <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-2.5">
+        <div className="flex items-center gap-3">
           <Trophy className="size-5 text-amber-300" aria-hidden />
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/70">All-time high</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/70">Peak since entry</div>
             <div className="font-display text-lg font-bold leading-tight">{formatCompactUsd(athMc)} MC</div>
           </div>
           <div className="border-l border-white/10 pl-3">
@@ -117,6 +127,49 @@ export function TokenHeader({ token, ca, currency, fxRates, athMc, athResult, bu
               <div className="text-sm text-muted-foreground">{athResult ? "Not above your entry" : "Enter your position"}</div>
             )}
           </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-[11px] text-muted-foreground">
+          {editing ? (
+            <>
+              <input
+                type="datetime-local"
+                value={draft}
+                max={toLocalInput(Date.now())}
+                onChange={(e) => setDraft(e.target.value)}
+                aria-label="When did you enter this trade?"
+                className="rounded-md border border-white/15 bg-black/30 px-2 py-1 text-xs text-foreground"
+              />
+              <button
+                type="button"
+                className="rounded-md bg-emerald-400/20 px-2 py-1 font-semibold text-emerald-200"
+                onClick={() => {
+                  const ts = new Date(draft).getTime();
+                  if (Number.isFinite(ts)) onSetEnteredAt(ts);
+                  setEditing(false);
+                }}
+              >
+                Save
+              </button>
+              <button type="button" className="px-1 hover:text-foreground" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Entered {new Date(enteredAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+              <button
+                type="button"
+                className="underline decoration-dotted hover:text-foreground"
+                onClick={() => {
+                  setDraft(toLocalInput(enteredAt));
+                  setEditing(true);
+                }}
+              >
+                change
+              </button>
+            </>
+          )}
+        </div>
         </div>
       ) : null}
     </div>

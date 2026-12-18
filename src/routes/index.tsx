@@ -99,6 +99,8 @@ const CheckerPanel = memo(function CheckerPanel({
           athMc={c.athMc}
           athResult={c.athResult}
           buyMarketCap={c.buyMarketCap}
+          enteredAt={c.enteredAt}
+          onSetEnteredAt={c.setEnteredAt}
         />
       </div>
       <div className="mt-3 flex justify-end">

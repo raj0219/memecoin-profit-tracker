@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveMc } from "@/lib/live-mc";
-import { fetchPeakPriceUsd } from "@/lib/ath";
-import { getAthMc, isSeedBlocked, recordHigh } from "@/lib/highs";
+import { fetchPeakPriceSince } from "@/lib/ath";
+import { getHigh, recordHigh } from "@/lib/highs";
 import { toast } from "sonner";
 
 import {
@@ -153,35 +153,57 @@ export function useProfitChecker(options: CheckerOptions = {}) {
   const useAxiom = !!axiomLive && Date.now() - axiomLive.at < 8_000;
   const currentMarketCap = useAxiom && axiomLive ? axiomLive.mc : dexMarketCap;
 
-  // All-time-high market cap: highest of what this app has seen live and the pool's daily candle highs.
+  // Peak market cap SINCE ENTRY (not the coin's lifetime high): starts when this trade starts.
   const [athMc, setAthMc] = useState<number | null>(null);
+  const [enteredAt, setEnteredAtState] = useState<number | null>(null);
   const athMint = token?.address ?? null;
+  const curMcRef = useRef<number | null>(null);
+  curMcRef.current = currentMarketCap;
+
+  // Resume the saved trade, or start a new one when the entry market cap changes.
   useEffect(() => {
-    setAthMc(athMint ? getAthMc(athMint) : null);
-  }, [athMint]);
-  useEffect(() => {
-    if (!athMint || !currentMarketCap) return;
-    if (athMc === null || currentMarketCap > athMc) {
-      setAthMc(currentMarketCap);
+    if (!athMint || !buyMarketCap || buyMarketCap <= 0) {
+      setAthMc(null);
+      setEnteredAtState(null);
+      return;
     }
-  }, [athMint, currentMarketCap, athMc]);
-  const athPool = token?.pairAddress ?? "";
-  const athSeeded = useRef("");
+    const e = getHigh(athMint);
+    if (e && e.enteredAt && e.buyMc && Math.abs(e.buyMc / buyMarketCap - 1) < 0.005) {
+      setEnteredAtState(e.enteredAt);
+      setAthMc(e.athMc);
+    } else {
+      setEnteredAtState(Date.now());
+      setAthMc(curMcRef.current);
+    }
+  }, [athMint, buyMarketCap]);
+
   useEffect(() => {
-    if (!athMint || !athPool || !token?.priceUsd || !dexMarketCap) return;
-    if (athSeeded.current === athPool || isSeedBlocked(athMint)) return;
-    athSeeded.current = athPool;
+    if (!enteredAt || !currentMarketCap) return;
+    if (athMc === null || currentMarketCap > athMc) setAthMc(currentMarketCap);
+  }, [enteredAt, currentMarketCap, athMc]);
+
+  // Fill in what happened between entry and now (matters when you enter a trade after buying, or reload).
+  const athPool = token?.pairAddress ?? "";
+  useEffect(() => {
+    if (!athMint || !athPool || !enteredAt || !token?.priceUsd || !dexMarketCap) return;
     const ratio = dexMarketCap / token.priceUsd;
     const ctl = new AbortController();
-    void fetchPeakPriceUsd(athPool, ctl.signal).then((peak) => {
+    void fetchPeakPriceSince(athPool, enteredAt, ctl.signal).then((peak) => {
       if (!peak) return;
       const mc = peak * ratio;
-      setAthMc((cur) => {
-        return cur !== null && cur >= mc ? cur : mc;
-      });
+      setAthMc((cur) => (cur !== null && cur >= mc ? cur : mc));
     });
     return () => ctl.abort();
-  }, [athMint, athPool, token?.priceUsd, dexMarketCap]);
+    // dexMarketCap / priceUsd are read once per entry time on purpose
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [athMint, athPool, enteredAt, !!token?.priceUsd && !!dexMarketCap]);
+
+  /** Fix the entry time (e.g. you bought 20 minutes before entering it here). */
+  const setEnteredAt = useCallback((ts: number) => {
+    if (!Number.isFinite(ts) || ts > Date.now()) return;
+    setEnteredAtState(ts);
+    setAthMc(curMcRef.current);
+  }, []);
 
   const result: ProfitResult | null = useMemo(() => {
     if (!solInvested || !buyMarketCap || !currentMarketCap || !solPrice) return null;
@@ -195,7 +217,7 @@ export function useProfitChecker(options: CheckerOptions = {}) {
 
   // Keep the "All-time highs" page in sync.
   useEffect(() => {
-    if (!token || !athMc) return;
+    if (!token || !athMc || !enteredAt) return;
     const reached = !!athResult && buyMarketCap !== null && athMc > buyMarketCap;
     recordHigh({
       mint: token.address,
@@ -204,12 +226,13 @@ export function useProfitChecker(options: CheckerOptions = {}) {
       imageUrl: token.imageUrl,
       pairAddress: token.pairAddress,
       athMc,
+      enteredAt,
       buyMc: buyMarketCap ?? null,
       solInvested: solInvested ?? null,
       peakProfitUsd: athResult ? (reached ? athResult.profitUsd : 0) : null,
       peakMultiple: athResult ? (reached ? athResult.multiplier : 0) : null,
     });
-  }, [token, athMc, athResult, buyMarketCap, solInvested]);
+  }, [token, athMc, enteredAt, athResult, buyMarketCap, solInvested]);
 
   const targets: TargetRow[] = useMemo(() => {
     if (!solInvested || !buyMarketCap || !solPrice) return [];
@@ -491,6 +514,8 @@ export function useProfitChecker(options: CheckerOptions = {}) {
     solInvested,
     currentMarketCap,
     athMc,
+    enteredAt,
+    setEnteredAt,
     athResult,
     result,
     targets,

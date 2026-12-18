@@ -8,7 +8,7 @@ import { formatCompactUsd, formatInr, formatUsd, timeAgo } from "@/lib/profit";
 
 export const Route = createFileRoute("/highs")({
   head: () => ({
-    meta: [{ title: "All-time highs · Profit Pal" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Peak profits · Profit Pal" }, { name: "robots", content: "noindex" }],
   }),
   component: HighsPage,
 });
@@ -95,9 +95,9 @@ function HighsPage() {
         </button>
       </header>
 
-      <section className="glass mt-5 rounded-3xl p-6 sm:p-8" aria-label="Total all-time-high profit">
+      <section className="glass mt-5 rounded-3xl p-6 sm:p-8" aria-label="Total peak profit since entry">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-200/80">
-          <Trophy className="size-4 text-amber-300" aria-hidden /> Total all-time-high profit
+          <Trophy className="size-4 text-amber-300" aria-hidden /> Total peak profit since entry
         </div>
         <div className="font-display mt-3 whitespace-nowrap text-5xl font-extrabold leading-none text-emerald-300 sm:text-6xl">
           {mounted ? inr(total) : "—"}
@@ -123,7 +123,7 @@ function HighsPage() {
           {mounted && highs.since ? ` · counting since ${new Date(highs.since).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ""}
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          Each coin counts the profit your position would have made at its highest market cap. Stored in this browser only.
+          Each coin counts the profit your position would have made at its highest market cap since you entered that trade. Stored in this browser only.
         </p>
       </section>
 
@@ -156,7 +156,7 @@ function HighsPage() {
             </div>
             <div className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">ATH MC</div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Peak MC</div>
                 <div className="font-semibold">{formatCompactUsd(r.athMc)}</div>
               </div>
               <div>
