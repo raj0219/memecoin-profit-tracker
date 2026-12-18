@@ -100,7 +100,7 @@ async function waitForDexSlot(): Promise<void> {
   const slot = dexRequestQueue.then(async () => {
     const readyAt = Math.max(nextDexRequestAt, rateLimitUntil);
     if (readyAt > Date.now()) await dexSleep(readyAt - Date.now());
-    nextDexRequestAt = Date.now() + 1_000;
+    nextDexRequestAt = Date.now() + 300;
   });
   dexRequestQueue = slot.catch(() => undefined);
   await slot;
@@ -421,7 +421,7 @@ export async function loadTokenData(
   try {
     if (pinnedPair) {
       try {
-        const pair = await fetchPair(pinnedPair);
+        const pair = await fetchPair(pinnedPair, 1_000);
         if (pair && pairContainsToken(pair, address)) {
           const normalized = pairForToken(pair, address);
           if (normalized) {

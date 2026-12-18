@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { CoinTabs, type TabMeta } from "@/components/checker/CoinTabs";
@@ -10,6 +10,7 @@ import { MarketDataCard } from "@/components/checker/MarketDataCard";
 import { PotentialChart } from "@/components/checker/PotentialChart";
 import { RecentChecks } from "@/components/checker/RecentChecks";
 import { ResultCard } from "@/components/checker/ResultCard";
+import { TokenHeader } from "@/components/checker/TokenHeader";
 import { TargetSection } from "@/components/checker/TargetSection";
 import { TokenAnalysis } from "@/components/checker/TokenAnalysis";
 import { WalletTracker } from "@/components/checker/WalletTracker";
@@ -24,6 +25,7 @@ import {
   type SavedTab,
 } from "@/lib/tabs";
 import { formatInr } from "@/lib/profit";
+import { parseLiveMessage, setLiveMcs } from "@/lib/live-mc";
 import { parsePositions, toInputs, type ExtPosition } from "@/lib/extension-sync";
 
 const TITLE = "Solana Memecoin Profit Checker — Live INR P/L & Target Calculator";
@@ -88,6 +90,17 @@ const CheckerPanel = memo(function CheckerPanel({
 
   return (
     <div>
+      <div className="mt-3">
+        <TokenHeader
+          token={c.token}
+          ca={c.ca}
+          currency={c.displayCurrency}
+          fxRates={c.fxRates}
+          athMc={c.athMc}
+          athResult={c.athResult}
+          buyMarketCap={c.buyMarketCap}
+        />
+      </div>
       <div className="mt-3 flex justify-end">
         <DiagnosticsDialog
             ca={c.ca}
@@ -365,6 +378,12 @@ function CoinsPage() {
       if (e.source !== window || e.origin !== window.location.origin) return;
       const d = e.data as { source?: string; type?: string } | null;
       if (d?.source === "profit-pal-ext" && d.type === "ready") setExtOn(true);
+      const liveNow = parseLiveMessage(e.data);
+      if (Object.keys(liveNow).length) {
+        setLiveMcs(liveNow);
+        setExtOn(true);
+        return;
+      }
       const list = parsePositions(e.data);
       if (!list.length) return;
       setExtOn(true);
@@ -417,6 +436,12 @@ function CoinsPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/highs"
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-300/20"
+          >
+            🏆 All-time highs
+          </Link>
           <span className="num inline-flex items-center gap-2 rounded-full border border-border bg-white/5 px-3.5 py-2 text-xs text-muted-foreground">
             <span className="size-2 rounded-full bg-profit shadow-[0_0_10px_var(--color-profit)]" />
             {solPrice && usdInr

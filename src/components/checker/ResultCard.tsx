@@ -342,6 +342,9 @@ export function ResultCard({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="0">Auto refresh: Off</SelectItem>
+              <SelectItem value="2">Every 2 seconds</SelectItem>
+              <SelectItem value="3">Every 3 seconds</SelectItem>
+              <SelectItem value="5">Every 5 seconds</SelectItem>
               <SelectItem value="15">Every 15 seconds</SelectItem>
               <SelectItem value="30">Every 30 seconds</SelectItem>
               <SelectItem value="60">Every 60 seconds</SelectItem>

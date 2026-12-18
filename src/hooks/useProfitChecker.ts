@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLiveMc } from "@/lib/live-mc";
+import { fetchPeakPriceUsd } from "@/lib/ath";
+import { getAthMc, isSeedBlocked, recordHigh } from "@/lib/highs";
 import { toast } from "sonner";
 
 import {
@@ -25,7 +28,7 @@ import type { SavedInputs } from "@/lib/tabs";
 
 export type AmountUnit = "SOL" | "USD";
 export type MarketCapUnit = "K" | "M" | "B";
-export type RefreshOption = 0 | 15 | 30 | 60 | 300;
+export type RefreshOption = 0 | 2 | 3 | 5 | 15 | 30 | 60 | 300;
 
 const CACHE_TTL = 8_000;
 const FX_TTL = 300_000;
@@ -60,6 +63,7 @@ export function useProfitChecker(options: CheckerOptions = {}) {
   const [sellBribeFee, setSellBribeFee] = useState(init.sellBribeFee ?? "");
   const optsRef = useRef(options);
   optsRef.current = options;
+  const isActive = options.active !== false;
 
   const [token, setToken] = useState<TokenData | null>(null);
   const [solPrice, setSolPrice] = useState<number | null>(null);
@@ -72,7 +76,7 @@ export function useProfitChecker(options: CheckerOptions = {}) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
-  const [refreshInterval, setRefreshInterval] = useState<RefreshOption>(15);
+  const [refreshInterval, setRefreshInterval] = useState<RefreshOption>(3);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const lastFetch = useRef<{ ca: string; at: number }>({ ca: "", at: 0 });
@@ -143,12 +147,69 @@ export function useProfitChecker(options: CheckerOptions = {}) {
   );
   const feeSol = useMemo(() => sumFees(fees), [fees]);
 
-  const currentMarketCap = token ? (token.marketCap ?? token.fdv ?? null) : null;
+  const axiomLive = useLiveMc(token?.address);
+  const dexMarketCap = token ? (token.marketCap ?? token.fdv ?? null) : null;
+  // Prefer the market cap pushed live from the Axiom page when it is fresh.
+  const useAxiom = !!axiomLive && Date.now() - axiomLive.at < 8_000;
+  const currentMarketCap = useAxiom && axiomLive ? axiomLive.mc : dexMarketCap;
+
+  // All-time-high market cap: highest of what this app has seen live and the pool's daily candle highs.
+  const [athMc, setAthMc] = useState<number | null>(null);
+  const athMint = token?.address ?? null;
+  useEffect(() => {
+    setAthMc(athMint ? getAthMc(athMint) : null);
+  }, [athMint]);
+  useEffect(() => {
+    if (!athMint || !currentMarketCap) return;
+    if (athMc === null || currentMarketCap > athMc) {
+      setAthMc(currentMarketCap);
+    }
+  }, [athMint, currentMarketCap, athMc]);
+  const athPool = token?.pairAddress ?? "";
+  const athSeeded = useRef("");
+  useEffect(() => {
+    if (!athMint || !athPool || !token?.priceUsd || !dexMarketCap) return;
+    if (athSeeded.current === athPool || isSeedBlocked(athMint)) return;
+    athSeeded.current = athPool;
+    const ratio = dexMarketCap / token.priceUsd;
+    const ctl = new AbortController();
+    void fetchPeakPriceUsd(athPool, ctl.signal).then((peak) => {
+      if (!peak) return;
+      const mc = peak * ratio;
+      setAthMc((cur) => {
+        return cur !== null && cur >= mc ? cur : mc;
+      });
+    });
+    return () => ctl.abort();
+  }, [athMint, athPool, token?.priceUsd, dexMarketCap]);
 
   const result: ProfitResult | null = useMemo(() => {
     if (!solInvested || !buyMarketCap || !currentMarketCap || !solPrice) return null;
     return calculateProfit({ solInvested, buyMarketCap, currentMarketCap, solPriceUsd: solPrice, fees });
   }, [solInvested, buyMarketCap, currentMarketCap, solPrice, fees]);
+
+  const athResult: ProfitResult | null = useMemo(() => {
+    if (!solInvested || !buyMarketCap || !athMc || !solPrice) return null;
+    return calculateProfit({ solInvested, buyMarketCap, currentMarketCap: athMc, solPriceUsd: solPrice, fees });
+  }, [solInvested, buyMarketCap, athMc, solPrice, fees]);
+
+  // Keep the "All-time highs" page in sync.
+  useEffect(() => {
+    if (!token || !athMc) return;
+    const reached = !!athResult && buyMarketCap !== null && athMc > buyMarketCap;
+    recordHigh({
+      mint: token.address,
+      symbol: token.symbol,
+      name: token.name,
+      imageUrl: token.imageUrl,
+      pairAddress: token.pairAddress,
+      athMc,
+      buyMc: buyMarketCap ?? null,
+      solInvested: solInvested ?? null,
+      peakProfitUsd: athResult ? (reached ? athResult.profitUsd : 0) : null,
+      peakMultiple: athResult ? (reached ? athResult.multiplier : 0) : null,
+    });
+  }, [token, athMc, athResult, buyMarketCap, solInvested]);
 
   const targets: TargetRow[] = useMemo(() => {
     if (!solInvested || !buyMarketCap || !solPrice) return [];
@@ -287,9 +348,11 @@ export function useProfitChecker(options: CheckerOptions = {}) {
   // Auto refresh of the live position.
   useEffect(() => {
     if (!refreshInterval || !token) return;
-    const id = window.setInterval(() => void runFetch("refresh"), refreshInterval * 1000);
+    // Background tabs refresh less often so several open coins stay within API limits.
+    const secs = isActive ? refreshInterval : Math.max(refreshInterval, 15);
+    const id = window.setInterval(() => void runFetch("refresh"), secs * 1000);
     return () => window.clearInterval(id);
-  }, [refreshInterval, token, runFetch]);
+  }, [refreshInterval, token, runFetch, isActive]);
 
   // Dynamic browser tab title: show active live profit as an integer in INR.
   const titleName = token?.symbol?.trim() || token?.name?.trim() || "";
@@ -297,7 +360,6 @@ export function useProfitChecker(options: CheckerOptions = {}) {
     if (!result || !usdInr) return null;
     return Math.round(result.profitUsd * usdInr);
   }, [result, usdInr]);
-  const isActive = options.active !== false;
   useEffect(() => {
     if (!isActive || !titleName || titleProfitInr === null) return;
     const sign = titleProfitInr > 0 ? "+" : titleProfitInr < 0 ? "-" : "";
@@ -428,6 +490,8 @@ export function useProfitChecker(options: CheckerOptions = {}) {
     buyMarketCap,
     solInvested,
     currentMarketCap,
+    athMc,
+    athResult,
     result,
     targets,
     customTargetRow,
