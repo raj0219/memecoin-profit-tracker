@@ -1,5 +1,7 @@
 /** Registry of every coin's all-time high + peak profit, kept in this browser until the user resets it. */
 import { useSyncExternalStore } from "react";
+import { queuePush } from "@/lib/cloud";
+import { onScopeChange, scopedKey } from "@/lib/scope";
 
 export type HighEntry = {
   mint: string;
@@ -23,7 +25,6 @@ export type HighsState = {
   since: number; // when tracking (re)started
 };
 
-const KEY = "profit-pal:highs:v2"; // v2: peak counted since entry, not lifetime
 const EMPTY: HighsState = { entries: {}, resetAt: null, since: 0 };
 const subs = new Set<() => void>();
 let cacheRaw: string | null | undefined;
@@ -31,8 +32,10 @@ let cacheVal: HighsState = EMPTY;
 
 function read(): HighsState {
   let raw: string | null = null;
+  const key = scopedKey("highs");
+  if (!key) return EMPTY;
   try {
-    raw = window.localStorage.getItem(KEY);
+    raw = window.localStorage.getItem(key);
   } catch {
     return cacheVal;
   }
@@ -56,10 +59,13 @@ function read(): HighsState {
 
 function write(next: HighsState): void {
   try {
+    const key = scopedKey("highs");
+    if (!key) return;
     const raw = JSON.stringify(next);
-    window.localStorage.setItem(KEY, raw);
+    window.localStorage.setItem(key, raw);
     cacheRaw = raw;
     cacheVal = next;
+    queuePush("highs");
   } catch {
     cacheVal = next;
   }
@@ -98,7 +104,13 @@ export function resetHighs(): void {
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
-    if (e.key === KEY) subs.forEach((f) => f());
+    if (e.key === scopedKey("highs")) subs.forEach((f) => f());
+  });
+  // a different user signed in: drop the cache and re-render
+  onScopeChange(() => {
+    cacheRaw = undefined;
+    cacheVal = EMPTY;
+    subs.forEach((f) => f());
   });
 }
 

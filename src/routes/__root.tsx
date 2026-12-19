@@ -4,6 +4,8 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
+  useNavigate,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -12,6 +14,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider, useAuth } from "@/lib/auth";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -133,13 +136,47 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function Splash({ children }: { children?: ReactNode }) {
+  return <div className="grid min-h-screen place-items-center p-6 text-center text-sm text-muted-foreground">{children ?? "Loading…"}</div>;
+}
+
+/** Signed-out visitors only ever see /login; signed-in users never see it. */
+function AuthGate() {
+  const auth = useAuth();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
+  const onLogin = path === "/login";
+
+  useEffect(() => {
+    if (auth.status === "out" && !onLogin) void navigate({ to: "/login", replace: true });
+    if (auth.status === "in" && onLogin) void navigate({ to: "/", replace: true });
+  }, [auth.status, onLogin, navigate]);
+
+  if (auth.status === "unconfigured") {
+    return (
+      <Splash>
+        <div className="max-w-md space-y-2">
+          <p className="font-display text-lg font-bold text-foreground">Accounts are not set up yet</p>
+          <p>
+            Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> as build variables, then redeploy.
+          </p>
+        </div>
+      </Splash>
+    );
+  }
+  if (auth.status === "loading" || (auth.status === "out" && !onLogin) || (auth.status === "in" && onLogin)) return <Splash />;
+  return <Outlet />;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <AuthProvider>
+        {/* Required: nested routes render here (through the gate). */}
+        <AuthGate />
+      </AuthProvider>
       <Toaster position="top-center" />
     </QueryClientProvider>
   );

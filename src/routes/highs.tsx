@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Check, Copy, RotateCcw, Trash2, Trophy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { AccountMenu } from "@/components/AccountMenu";
 import { getFxRate, getSolPrice } from "@/lib/market-data.functions";
 import { removeHigh, resetHighs, useHighs } from "@/lib/highs";
 import { formatCompactUsd, formatInr, formatUsd, timeAgo } from "@/lib/profit";
@@ -85,6 +86,8 @@ function HighsPage() {
         <Link to="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" /> Back to coins
         </Link>
+        <div className="flex flex-wrap items-center gap-2">
+        <AccountMenu />
         <button
           type="button"
           onClick={onReset}
@@ -93,6 +96,7 @@ function HighsPage() {
         >
           <RotateCcw className="size-4" /> Reset all
         </button>
+        </div>
       </header>
 
       <section className="glass mt-5 rounded-3xl p-6 sm:p-8" aria-label="Total peak profit since entry">

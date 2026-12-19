@@ -1,3 +1,5 @@
+import { queuePush } from "@/lib/cloud";
+import { scopedKey } from "@/lib/scope";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Loader2, RefreshCw, Wallet } from "lucide-react";
 
@@ -17,7 +19,6 @@ import {
   timeAgo,
 } from "@/lib/profit";
 
-const STORAGE_KEY = "smpc:axiom-wallet";
 
 type Props = {
   usdInr: number | null;
@@ -37,7 +38,8 @@ export function WalletTracker({ usdInr, onTrack, tick }: Props) {
   const [newBuys, setNewBuys] = useState(0);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    const k = scopedKey("wallet");
+    const saved = k ? window.localStorage.getItem(k) : null;
     if (saved) setWallet(saved);
   }, []);
 
@@ -71,7 +73,11 @@ export function WalletTracker({ usdInr, onTrack, tick }: Props) {
       setError("Enter a valid public Solana wallet address.");
       return;
     }
-    window.localStorage.setItem(STORAGE_KEY, address);
+    const wk = scopedKey("wallet");
+    if (wk) {
+      window.localStorage.setItem(wk, address);
+      queuePush("wallet");
+    }
     seen.current = new Set();
     setNewBuys(0);
     setActive(address);

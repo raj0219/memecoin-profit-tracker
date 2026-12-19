@@ -1,4 +1,6 @@
-/** Persistence for the multi-coin tabs (browser localStorage only; nothing leaves the device). */
+import { queuePush } from "@/lib/cloud";
+import { scopedKey } from "@/lib/scope";
+/** Persistence for the multi-coin tabs: per-user in this browser, synced to the user's account. */
 export const MAX_TABS = 8;
 const KEY = "profit-pal:tabs:v1";
 
@@ -55,7 +57,9 @@ function cleanInputs(raw: unknown): Partial<SavedInputs> {
 
 export function loadTabState(): SavedState | null {
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const k = scopedKey("tabs");
+    if (!k) return null;
+    const raw = window.localStorage.getItem(k);
     if (!raw) return null;
     const p = JSON.parse(raw) as { tabs?: unknown; activeId?: unknown; currency?: unknown };
     if (!Array.isArray(p.tabs)) return null;
@@ -81,7 +85,10 @@ export function loadTabState(): SavedState | null {
 
 export function saveTabState(state: SavedState): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(state));
+    const k = scopedKey("tabs");
+    if (!k) return;
+    window.localStorage.setItem(k, JSON.stringify(state));
+    queuePush("tabs");
   } catch {
     /* storage full / blocked: tabs just won't persist */
   }

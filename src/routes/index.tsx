@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
 import { CoinTabs, type TabMeta } from "@/components/checker/CoinTabs";
 import { CheckForm } from "@/components/checker/CheckForm";
 import { DiagnosticsDialog } from "@/components/checker/DiagnosticsDialog";
 import { LiveChart } from "@/components/checker/LiveChart";
-import { RugCheck } from "@/components/checker/RugCheck";
 import { MarketDataCard } from "@/components/checker/MarketDataCard";
 import { PotentialChart } from "@/components/checker/PotentialChart";
 import { RecentChecks } from "@/components/checker/RecentChecks";
@@ -63,7 +63,7 @@ type PanelProps = {
   onMeta: (id: string, meta: TabMeta) => void;
 };
 
-/** One coin: its own inputs, live data, chart and rug check. */
+/** One coin: its own inputs, live data and chart. */
 const CheckerPanel = memo(function CheckerPanel({
   id,
   initial,
@@ -173,7 +173,6 @@ const CheckerPanel = memo(function CheckerPanel({
               tick={tick}
             />
           ) : null}
-          {c.token ? <RugCheck token={c.token} /> : null}
         </div>
 
         {/* Right: hero profit, stats, progress */}
@@ -439,6 +438,7 @@ function CoinsPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <AccountMenu />
           <Link
             to="/highs"
             className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-300/20"
