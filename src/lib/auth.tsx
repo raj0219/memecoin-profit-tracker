@@ -28,6 +28,8 @@ function friendly(message: string): string {
   if (/invalid login credentials/i.test(message)) return "Wrong email or password.";
   if (/already registered|already been registered/i.test(message)) return "That email already has an account. Sign in instead.";
   if (/email not confirmed/i.test(message)) return "Confirm your email first (check your inbox), then sign in.";
+  if (/invalid path|invalid api key|failed to fetch|networkerror/i.test(message))
+    return "Can't reach the account service. The site's Supabase URL or key is set up wrong — ask the site owner to check the two Supabase build variables.";
   if (/rate limit|too many/i.test(message)) return "Too many attempts. Wait a minute and try again.";
   if (/password/i.test(message) && /(least|short|weak)/i.test(message)) return "Password is too short or too weak.";
   return message || "Something went wrong. Try again.";
