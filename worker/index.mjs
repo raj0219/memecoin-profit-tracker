@@ -29,8 +29,9 @@ async function sb(path, init = {}) {
 // ---- rate-limited RPC (Helius free plan = 10 req/s; we stay under ~7/s and retry on 429) ----
 const RPC_GAP_MS = Number(env.RPC_GAP_MS || 140);
 let nextSlot = 0, pendingRpc = 0;
+class ShedError extends Error { constructor() { super("shed"); } }
 async function rpc(method, params, attempt = 0) {
-  if (pendingRpc > 150 && method === "getTransaction") throw new Error("RPC queue full (rate limited) — skipping");
+  if (pendingRpc > 40 && method === "getTransaction") throw new ShedError();
   pendingRpc++;
   const now = Date.now();
   const wait = Math.max(0, nextSlot - now);
@@ -53,7 +54,7 @@ async function rpc(method, params, attempt = 0) {
 // ---- tracked tokens ------------------------------------------------------------
 /** address -> { mint } for both the bonding curve and the canonical pool address */
 let byAddress = new Map();
-const status = { received: 0, stored: 0, errors: 0, lastEventAt: 0, lastError: "" };
+const status = { received: 0, stored: 0, errors: 0, dropped: 0, lastEventAt: 0, lastError: "" };
 
 async function loadTracked() {
   const rows = await sb("tracked_tokens?select=mint,curve_address,pool_address&active=eq.true&limit=200");
@@ -116,15 +117,27 @@ async function eventsForSignature(sig, commitment) {
   return p;
 }
 
-async function handleSignature(sig, commitment, slot, logs) {
+const budget = new Map(); // address -> { n, at }  max ~3 transaction fetches/second per token so one hot token cannot starve the rest
+function allow(address) {
+  const now = Date.now();
+  const b = budget.get(address) ?? { n: 0, at: now };
+  if (now - b.at > 1000) { b.n = 0; b.at = now; }
+  b.n++;
+  budget.set(address, b);
+  return b.n <= 3;
+}
+
+async function handleSignature(sig, commitment, slot, logs, address) {
   status.received++;
   try {
+    if (!logs && address && !txCache.has(sig) && !allow(address)) { status.dropped++; return; }
     let events = parseTransaction(logs, null);
     if (!events.length) {
       events = await eventsForSignature(sig, commitment);
     }
     if (events.length) await store(sig, events, commitment, slot);
   } catch (e) {
+    if (e instanceof ShedError) { status.dropped++; return; } // overloaded: skip this trade (counted, not an error)
     status.errors++; status.lastError = String(e.message || e);
     log("handleSignature error", sig, status.lastError);
   }
@@ -134,10 +147,10 @@ async function handleSignature(sig, commitment, slot, logs) {
 const lastSig = new Map(); // address -> newest signature handled
 async function backfill(address) {
   try {
-    const opts = { limit: 40, commitment: "confirmed" };
+    const opts = { limit: 15, commitment: "confirmed" };
     if (lastSig.get(address)) opts.until = lastSig.get(address);
     const sigs = await rpc("getSignaturesForAddress", [address, opts]);
-    for (const s of (sigs || []).reverse()) if (!s.err) await handleSignature(s.signature, "confirmed", s.slot, null);
+    for (const s of (sigs || []).reverse()) if (!s.err) await handleSignature(s.signature, "confirmed", s.slot, null, null);
     if (sigs?.[0]) lastSig.set(address, sigs[0].signature);
   } catch (e) { log("backfill failed", address, String(e.message || e)); }
 }
@@ -193,7 +206,7 @@ function connect() {
       const v = m.params.result.value;
       if (!info || v.err) return;
       if (info.global) { stage2?.onGlobalLogs(v.signature, v.logs); return; }
-      void handleSignature(v.signature, info.commitment, m.params.result.context.slot, v.logs);
+      void handleSignature(v.signature, info.commitment, m.params.result.context.slot, v.logs, info.address);
     }
   });
   ws.on("close", () => { clearInterval(pingTimer); log("ws closed; reconnecting in", backoff, "ms"); setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30_000); });
@@ -210,7 +223,7 @@ async function heartbeat() {
       body: JSON.stringify([{
         provider: "solana-ws", status: connected ? "LIVE" : "UNAVAILABLE",
         last_event_at: status.lastEventAt ? new Date(status.lastEventAt).toISOString() : null,
-        details: { tracked: byAddress.size, received: status.received, stored: status.stored, errors: status.errors, lastError: status.lastError },
+        details: { tracked: byAddress.size, received: status.received, stored: status.stored, errors: status.errors, dropped: status.dropped, lastError: status.lastError },
         updated_at: new Date(now).toISOString(),
       }]),
     });

@@ -56,7 +56,7 @@ function ScannerPage() {
   }, [rows, tab]);
 
   const hFresh = freshness(health?.updated_at, now);
-  const details = (health?.details ?? {}) as { tracked?: number; received?: number; stored?: number; errors?: number; lastError?: string };
+  const details = (health?.details ?? {}) as { tracked?: number; received?: number; stored?: number; errors?: number; dropped?: number; lastError?: string };
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
@@ -83,6 +83,7 @@ function ScannerPage() {
           <Stat label="REJECT" value={String(counts.REJECT)} tone="text-loss" />
           <Stat label="Watchlist" value={String(watch.size)} />
         </div>
+        {details.dropped ? <p className="mt-2 text-[11px] text-chart-4">{details.dropped.toLocaleString()} trades skipped under rate limits (busy tokens are sampled; prices and market caps are unaffected).</p> : null}
         {details.lastError ? <p className="mt-2 text-[11px] text-chart-4">Worker last error: {details.lastError}</p> : null}
         <p className="mt-2 text-[11px] text-muted-foreground">
           Wallet-relationship data (snipers, bundlers, related wallets) is not built yet, so by default no token can reach PASS — unknown data is never treated as a pass.
