@@ -441,6 +441,12 @@ function CoinsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <AccountMenu />
           <Link
+            to="/scanner"
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/20"
+          >
+            📡 Scanner
+          </Link>
+          <Link
             to="/highs"
             className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-300/20"
           >

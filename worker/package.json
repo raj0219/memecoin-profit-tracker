@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=20" },
-  "scripts": { "start": "node index.mjs", "test": "node test.mjs" },
+  "scripts": { "start": "node index.mjs", "test": "node test.mjs && node test-engine.mjs && node test-stage2.mjs" },
   "dependencies": { "ws": "^8.18.0" }
 }

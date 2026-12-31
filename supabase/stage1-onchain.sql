@@ -57,3 +57,9 @@ do $$ begin
   begin alter publication supabase_realtime add table public.token_transactions; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.provider_health; exception when duplicate_object then null; end;
 end $$;
+
+-- Table privileges (newer Supabase projects do not grant these automatically for SQL-created tables)
+grant usage on schema public to service_role, authenticated;
+grant select, insert, update, delete on public.tracked_tokens, public.token_transactions, public.provider_health to service_role;
+grant select on public.token_transactions, public.provider_health to authenticated;
+grant select, insert on public.tracked_tokens to authenticated;

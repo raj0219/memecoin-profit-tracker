@@ -22,6 +22,7 @@ export function b58decode(str) {
 
 const DISC = {
   pumpTrade: [189, 219, 127, 211, 78, 230, 97, 238],
+  pumpCreate: [27, 114, 169, 77, 222, 235, 99, 118],
   ammBuy: [103, 244, 82, 31, 44, 245, 119, 119],
   ammSell: [62, 47, 55, 10, 165, 3, 220, 42],
 };
@@ -36,6 +37,7 @@ function reader(bytes, off = 8) {
     i64() { const x = v.getBigInt64(o, true); o += 8; return x; },
     bool() { return v.getUint8(o++) !== 0; },
     pub() { const s = bytes.slice(o, o + 32); o += 32; return b58encode(s); },
+    str() { const n = v.getUint32(o, true); o += 4; const t = new TextDecoder().decode(bytes.slice(o, o + n)); o += n; return t; },
     skip(n) { o += n; },
   };
 }
@@ -43,11 +45,19 @@ function reader(bytes, off = 8) {
 /** @returns normalized trade or null. venue: 'pumpfun' | 'pumpswap'. `ref` = mint (pump) or pool (amm). */
 export function decodeEvent(bytes) {
   if (bytes.length < 16) return null;
+  if (startsWith(bytes, DISC.pumpCreate)) {
+    const r = reader(bytes);
+    const name = r.str(), symbol = r.str(), uri = r.str();
+    const mint = r.pub(), bondingCurve = r.pub(), user = r.pub(), creator = r.pub();
+    return { venue: "create", ref: mint, mint, name, symbol, uri, bondingCurve, user, creator, blockTime: Number(r.i64()) };
+  }
   if (startsWith(bytes, DISC.pumpTrade)) {
     const r = reader(bytes);
     const mint = r.pub(), sol = r.u64(), tok = r.u64(), isBuy = r.bool(), user = r.pub(), ts = r.i64();
     const vSol = r.u64(), vTok = r.u64(), rSol = r.u64(), rTok = r.u64();
-    return { venue: "pumpfun", ref: mint, mint, side: isBuy ? "buy" : "sell", wallet: user, solLamports: sol, tokenRaw: tok, blockTime: Number(ts), reservesQuote: vSol, reservesBase: vTok, realQuote: rSol, realBase: rTok };
+    let feeBps = null;
+    try { r.skip(32); const fb = r.u64(); r.skip(8 + 32); const cb = r.u64(); feeBps = Number(fb + cb); } catch { /* older event layout */ }
+    return { venue: "pumpfun", ref: mint, mint, side: isBuy ? "buy" : "sell", wallet: user, solLamports: sol, tokenRaw: tok, blockTime: Number(ts), reservesQuote: vSol, reservesBase: vTok, realQuote: rSol, realBase: rTok, feeBps };
   }
   if (startsWith(bytes, DISC.ammBuy)) {
     // BuyEvent: timestamp, base_amount_out, max_quote_in, user_base, user_quote, pool_base, pool_quote, quote_amount_in, lp_bps, lp_fee, protocol_bps, protocol_fee, quote_in_with_lp_fee, user_quote_amount_in, pool, user

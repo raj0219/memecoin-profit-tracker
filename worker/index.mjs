@@ -3,6 +3,8 @@
 // decodes trade events, and upserts them into Supabase (provisional → confirmed). The web app reads via Realtime.
 import WebSocket from "ws";
 import { parseTransaction } from "./parse.mjs";
+import { startStage2 } from "./stage2.mjs";
+import { PUMP } from "./solana.mjs";
 
 const env = process.env;
 const SUPABASE_URL = (env.SUPABASE_URL || "").replace(/\/+$/, "");
@@ -50,11 +52,13 @@ const seen = new Map(); // key -> rank (dedupe within process)
 async function store(sig, events, commitment, slot) {
   const rows = [];
   events.forEach((ev, i) => {
+    if (ev.venue === "create") return;
     const mint = ev.mint || byAddress.get(ev.ref);
     if (!mint) return; // not one of ours
     const key = `${sig}:${i}`;
     const st = commitment === "processed" ? "provisional" : "confirmed";
     if ((seen.get(key) ?? -1) >= rank[st]) return;
+    if (!seen.has(key) && stage2 && ev.venue !== "create") stage2.onTrade(mint, sig, i, ev); // aggregate each trade once
     seen.set(key, rank[st]);
     const sol = Number(ev.solLamports) / 1e9, tok = Number(ev.tokenRaw) / 1e6;
     rows.push({
@@ -105,6 +109,8 @@ async function backfill(address) {
   } catch (e) { log("backfill failed", address, String(e.message || e)); }
 }
 
+let stage2 = null;
+
 // ---- websocket -----------------------------------------------------------------
 let ws = null, nextId = 1, backoff = 1000, pingTimer = null;
 const subs = new Map(); // requestId -> { address, commitment }
@@ -117,7 +123,15 @@ function subscribe(address, commitment) {
   subs.set(id, { address, commitment });
   send({ jsonrpc: "2.0", id, method: "logsSubscribe", params: [{ mentions: [address] }, { commitment }] });
 }
+function subscribeGlobal() {
+  if (!stage2?.enabled || wanted.has("processed|GLOBAL")) return;
+  wanted.add("processed|GLOBAL");
+  const id = nextId++;
+  subs.set(id, { address: PUMP, commitment: "processed", global: true });
+  send({ jsonrpc: "2.0", id, method: "logsSubscribe", params: [{ mentions: [PUMP] }, { commitment: "processed" }] });
+}
 function syncSubscriptions() {
+  subscribeGlobal();
   for (const address of byAddress.keys()) {
     for (const commitment of ["processed", "confirmed"]) {
       const k = `${commitment}|${address}`;
@@ -145,6 +159,7 @@ function connect() {
       const info = active.get(m.params.subscription);
       const v = m.params.result.value;
       if (!info || v.err) return;
+      if (info.global) { stage2?.onGlobalLogs(v.signature, v.logs); return; }
       void handleSignature(v.signature, info.commitment, m.params.result.context.slot, v.logs);
     }
   });
@@ -170,4 +185,7 @@ async function heartbeat() {
 }
 setInterval(async () => { try { byAddress = await loadTracked(); syncSubscriptions(); } catch (e) { log("refresh tracked failed", String(e.message || e)); } }, 15_000);
 setInterval(heartbeat, 10_000);
+let refreshTimer = null;
+const refreshTracked = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(async () => { try { byAddress = await loadTracked(); syncSubscriptions(); } catch (e) { log("refresh failed", String(e.message || e)); } }, 300); };
+stage2 = startStage2({ sb, rpc, log, storeEvents: store, refreshTracked, getTracked: () => byAddress });
 connect();

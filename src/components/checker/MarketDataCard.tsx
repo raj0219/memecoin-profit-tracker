@@ -19,6 +19,7 @@ import {
 } from "@/lib/profit";
 import type { RefreshOption } from "@/hooks/useProfitChecker";
 import { SourceBar } from "@/components/checker/SourceBar";
+import { ResearchReport } from "@/components/checker/ResearchReport";
 import { LiveTrades } from "@/components/checker/LiveTrades";
 import { ExitCalculator } from "@/components/checker/ExitCalculator";
 
@@ -168,6 +169,7 @@ export function MarketDataCard({
       </div>
 
       <ExitCalculator token={token} solPrice={solPrice} usdInr={usdInr} />
+      <ResearchReport token={token} solPrice={solPrice} />
       <LiveTrades token={token} />
 
       {token.pairCount > 1 ? (
