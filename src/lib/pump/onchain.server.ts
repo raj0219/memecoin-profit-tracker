@@ -146,6 +146,49 @@ function readMetadata(data: Uint8Array | undefined): { name: string; symbol: str
   }
 }
 
+/** Token-2022 mint with the TokenMetadata extension (type 19) — used by pump.fun create_v2 tokens. */
+function readToken2022Metadata(data: Uint8Array | undefined): { name: string; symbol: string; uri: string } | null {
+  if (!data || data.length <= 166) return null;
+  try {
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let o = 166; // 165 = account type byte, TLV entries start after it
+    while (o + 4 <= data.length) {
+      const type = dv.getUint16(o, true);
+      const len = dv.getUint16(o + 2, true);
+      o += 4;
+      if (type === 19) {
+        let p = o + 64; // update_authority + mint
+        const str = () => {
+          const n = dv.getUint32(p, true);
+          p += 4;
+          const out = new TextDecoder().decode(data.slice(p, p + n)).replace(/\0+$/g, "").trim();
+          p += n;
+          return out;
+        };
+        return { name: str(), symbol: str(), uri: str() };
+      }
+      o += len;
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+async function fetchImage(uri: string): Promise<string | null> {
+  if (!/^https?:\/\//i.test(uri)) return null;
+  return cached(`img:${uri}`, 86_400_000, async () => {
+    try {
+      const res = await fetch(uri, { signal: AbortSignal.timeout(3000) });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { image?: string };
+      return typeof j.image === "string" && /^https?:\/\//i.test(j.image) ? j.image : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
 const tokenAmountAt = (d: Uint8Array | undefined, off: number) => (d ? new Reader(d, off).u64() : 0n);
 
 export type OnchainResult = { token: TokenData; venue: Venue };
@@ -154,9 +197,11 @@ export async function loadOnchainToken(mint: string, solUsd: number): Promise<On
   const p = await pdas(mint);
   const poolAddr = await canonicalPoolAddress(mint, p.poolAuthority);
 
-  const first = await getMultiple([p.curve, p.metadata, p.pumpFeeCfg, p.pumpGlobal, poolAddr, p.ammFeeCfg, p.ammGlobal]);
-  const [curveAcc, metaAcc, pumpFeeAcc, pumpGlobalAcc, poolAcc, ammFeeAcc, ammGlobalAcc] = first.accounts;
-  const meta = readMetadata(metaAcc?.data);
+  const first = await getMultiple([p.curve, p.metadata, p.pumpFeeCfg, p.pumpGlobal, poolAddr, p.ammFeeCfg, p.ammGlobal, mint]);
+  const [curveAcc, metaAcc, pumpFeeAcc, pumpGlobalAcc, poolAcc, ammFeeAcc, ammGlobalAcc, mintAcc0] = first.accounts;
+  // pump.fun create_v2 tokens keep metadata inside the Token-2022 mint; older tokens use the Metaplex PDA.
+  const meta = readToken2022Metadata(mintAcc0?.data) ?? readMetadata(metaAcc?.data);
+  const imageUrl = meta?.uri ? await fetchImage(meta.uri) : null;
   const warnings: string[] = [];
   let venue: Venue;
   let kind: "bonding_curve" | "pumpswap";
@@ -301,7 +346,7 @@ export async function loadOnchainToken(mint: string, solUsd: number): Promise<On
     name: meta?.name || "Unknown",
     symbol: meta?.symbol || "???",
     address: mint,
-    imageUrl: null,
+    imageUrl,
     websites: [],
     socials: [],
     priceUsd,
