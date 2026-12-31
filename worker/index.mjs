@@ -4,7 +4,8 @@
 import WebSocket from "ws";
 import { parseTransaction } from "./parse.mjs";
 import { startStage2 } from "./stage2.mjs";
-import { PUMP } from "./solana.mjs";
+import { PUMP, pda } from "./solana.mjs";
+const MINT_AUTHORITY = pda(["mint-authority"], PUMP); // only token-creation transactions mention this account
 
 const env = process.env;
 const SUPABASE_URL = (env.SUPABASE_URL || "").replace(/\/+$/, "");
@@ -14,6 +15,8 @@ const RPC_URL = env.SOLANA_RPC_URL || (HELIUS_KEY ? `https://mainnet.helius-rpc.
 const WS_URL = env.HELIUS_STREAM_ENDPOINT || env.SOLANA_WS_URL || (HELIUS_KEY ? `wss://mainnet.helius-rpc.com/?api-key=${HELIUS_KEY}` : "wss://api.mainnet-beta.solana.com");
 if (!SUPABASE_URL || !SERVICE_KEY) { console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY"); process.exit(1); }
 
+process.on("unhandledRejection", (e) => console.error("unhandledRejection", e));
+process.on("uncaughtException", (e) => console.error("uncaughtException", e));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sbHeaders = { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" };
 
@@ -128,7 +131,7 @@ function subscribeGlobal() {
   wanted.add("processed|GLOBAL");
   const id = nextId++;
   subs.set(id, { address: PUMP, commitment: "processed", global: true });
-  send({ jsonrpc: "2.0", id, method: "logsSubscribe", params: [{ mentions: [PUMP] }, { commitment: "processed" }] });
+  send({ jsonrpc: "2.0", id, method: "logsSubscribe", params: [{ mentions: [MINT_AUTHORITY] }, { commitment: "processed" }] });
 }
 function syncSubscriptions() {
   subscribeGlobal();
