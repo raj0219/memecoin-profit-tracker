@@ -26,13 +26,28 @@ export class OnchainError extends Error {
   }
 }
 
-function rpcEndpoint(): { url: string; label: string } {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-  const custom = env["SOLANA_RPC_URL"]?.trim();
-  if (custom) return { url: custom, label: safeHost(custom) };
-  const key = env["HELIUS_API_KEY"]?.trim();
-  if (key) return { url: `https://mainnet.helius-rpc.com/?api-key=${key}`, label: "helius" };
-  return { url: "https://api.mainnet-beta.solana.com", label: "public-rpc (rate limited — add HELIUS_API_KEY)" };
+async function readEnv(name: string): Promise<string> {
+  // 1) Node-style env (local dev, Node hosts, Workers with process.env populated)
+  const fromProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name];
+  if (fromProcess?.trim()) return fromProcess.trim();
+  // 2) Cloudflare Workers bindings (secrets / variables set in the dashboard)
+  try {
+    const spec = "cloudflare:workers";
+    const mod = (await import(/* @vite-ignore */ spec)) as { env?: Record<string, unknown> };
+    const v = mod.env?.[name];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  } catch {
+    /* not running on Cloudflare */
+  }
+  return "";
+}
+
+async function rpcEndpoint(): Promise<{ url: string; label: string; hasKey: boolean }> {
+  const custom = await readEnv("SOLANA_RPC_URL");
+  if (custom) return { url: custom, label: safeHost(custom), hasKey: true };
+  const key = await readEnv("HELIUS_API_KEY");
+  if (key) return { url: `https://mainnet.helius-rpc.com/?api-key=${key}`, label: "helius", hasKey: true };
+  return { url: "https://api.mainnet-beta.solana.com", label: "public-rpc (rate limited — add HELIUS_API_KEY)", hasKey: false };
 }
 function safeHost(u: string) {
   try {
@@ -45,7 +60,7 @@ function safeHost(u: string) {
 type Acct = { data: Uint8Array; lamports: number; owner: string } | null;
 
 async function getMultiple(keys: string[]): Promise<{ accounts: Acct[]; slot: number; rpc: string }> {
-  const { url, label } = rpcEndpoint();
+  const { url, label, hasKey } = await rpcEndpoint();
   let res: Response;
   try {
     res = await fetch(url, {
@@ -62,7 +77,11 @@ async function getMultiple(keys: string[]): Promise<{ accounts: Acct[]; slot: nu
   } catch (e) {
     throw new OnchainError(`Solana RPC unreachable (${(e as Error).message})`, "rpc");
   }
-  if (!res.ok) throw new OnchainError(`Solana RPC HTTP ${res.status}`, "rpc");
+  if (!res.ok)
+    throw new OnchainError(
+      `Solana RPC HTTP ${res.status} from ${label}` + (hasKey ? "" : " — HELIUS_API_KEY is not visible to the app (add it as a Secret on the Cloudflare Worker and redeploy)"),
+      "rpc",
+    );
   const json = (await res.json()) as {
     error?: { message: string };
     result?: { context: { slot: number }; value: ({ data: [string, string]; lamports: number; owner: string } | null)[] };
