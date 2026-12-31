@@ -26,9 +26,26 @@ async function sb(path, init = {}) {
   return res.status === 204 ? null : res.json().catch(() => null);
 }
 
-async function rpc(method, params) {
+// ---- rate-limited RPC (Helius free plan = 10 req/s; we stay under ~7/s and retry on 429) ----
+const RPC_GAP_MS = Number(env.RPC_GAP_MS || 140);
+let nextSlot = 0, pendingRpc = 0;
+async function rpc(method, params, attempt = 0) {
+  if (pendingRpc > 150 && method === "getTransaction") throw new Error("RPC queue full (rate limited) — skipping");
+  pendingRpc++;
+  const now = Date.now();
+  const wait = Math.max(0, nextSlot - now);
+  nextSlot = Math.max(now, nextSlot) + RPC_GAP_MS;
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  pendingRpc--;
   const res = await fetch(RPC_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const j = await res.json();
+  if (res.status === 429) {
+    if (attempt >= 4) throw new Error(`${method}: rate limited (HTTP 429) — slow down or upgrade the Helius plan`);
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    return rpc(method, params, attempt + 1);
+  }
+  const text = await res.text();
+  let j;
+  try { j = JSON.parse(text); } catch { throw new Error(`${method}: HTTP ${res.status} ${text.slice(0, 80)}`); }
   if (j.error) throw new Error(`${method}: ${j.error.message}`);
   return j.result;
 }
@@ -80,18 +97,31 @@ async function store(sig, events, commitment, slot) {
   status.stored += rows.length; status.lastEventAt = Date.now();
 }
 
+const txCache = new Map(); // signature -> Promise<events> (processed + confirmed notifications share one fetch)
+async function eventsForSignature(sig, commitment) {
+  if (txCache.has(sig)) return txCache.get(sig);
+  const p = (async () => {
+    let events = [];
+    let tx = null;
+    for (let attempt = 0; attempt < 4 && !tx; attempt++) {
+      tx = await rpc("getTransaction", [sig, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
+      if (!tx) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+    }
+    if (tx?.meta && !tx.meta.err) events = parseTransaction(tx.meta.logMessages, tx.meta);
+    return events;
+  })();
+  txCache.set(sig, p);
+  if (txCache.size > 3000) txCache.delete(txCache.keys().next().value);
+  p.catch(() => txCache.delete(sig));
+  return p;
+}
+
 async function handleSignature(sig, commitment, slot, logs) {
   status.received++;
   try {
     let events = parseTransaction(logs, null);
     if (!events.length) {
-      // pump emits events via self-CPI (inner instructions), so fetch the transaction when logs have no event data.
-      let tx = null;
-      for (let attempt = 0; attempt < 4 && !tx; attempt++) {
-        tx = await rpc("getTransaction", [sig, { encoding: "json", commitment: commitment === "processed" ? "confirmed" : commitment, maxSupportedTransactionVersion: 0 }]);
-        if (!tx) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-      }
-      if (tx?.meta && !tx.meta.err) events = parseTransaction(tx.meta.logMessages, tx.meta);
+      events = await eventsForSignature(sig, commitment);
     }
     if (events.length) await store(sig, events, commitment, slot);
   } catch (e) {
