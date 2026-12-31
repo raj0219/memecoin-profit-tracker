@@ -1,4 +1,5 @@
 import type {
+  DataSource,
   FxRateResult,
   SolPriceResult,
   TokenDataResult,
@@ -410,6 +411,54 @@ async function geckoResult(address: string, fallbackError: string): Promise<Toke
  * switches pools between refreshes.
  */
 export async function loadTokenData(
+  ca: string,
+  pinnedPair?: string | undefined,
+  source: DataSource = defaultSource(),
+): Promise<TokenDataResult> {
+  const address = ca.trim();
+  if (source === "dexscreener") return tagDex(await loadDexTokenData(address, pinnedPair));
+  // On-chain first (pump.fun bonding curve / PumpSwap pool read straight from Solana RPC).
+  let onchainError: string | null = null;
+  try {
+    const sol = await loadSolPrice();
+    if (!sol.ok) throw new Error(`SOL price unavailable: ${sol.error}`);
+    const { loadOnchainToken } = await import("./pump/onchain.server");
+    const { token } = await loadOnchainToken(address, sol.priceUsd);
+    return { ok: true, token };
+  } catch (err) {
+    onchainError = err instanceof Error ? err.message : String(err);
+    console.error("[on-chain] lookup failed", { address, reason: onchainError });
+  }
+  if (source === "onchain") return { ok: false, error: `On-chain data unavailable: ${onchainError}` };
+  // Automatic fallback: DexScreener (clearly labelled in the UI).
+  const dex = tagDex(await loadDexTokenData(address, pinnedPair));
+  if (dex.ok) {
+    dex.token.freshness = "DELAYED";
+    dex.token.sources = { ...(dex.token.sources ?? {}), fallbackReason: `on-chain: ${onchainError}` };
+  }
+  return dex;
+}
+
+function defaultSource(): DataSource {
+  const v = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.["DATA_SOURCE"];
+  return v === "onchain" || v === "dexscreener" ? v : "auto";
+}
+
+function tagDex(res: TokenDataResult): TokenDataResult {
+  if (!res.ok) return res;
+  const label = res.token.source === "geckoterminal" ? "GeckoTerminal (fallback)" : "DexScreener (fallback)";
+  return {
+    ok: true,
+    token: {
+      ...res.token,
+      source: res.token.source ?? "dexscreener",
+      freshness: res.token.freshness ?? "DELAYED",
+      sources: { price: label, marketCap: label, liquidity: label, volume: label, ...(res.token.sources ?? {}) },
+    },
+  };
+}
+
+export async function loadDexTokenData(
   ca: string,
   pinnedPair?: string | undefined,
 ): Promise<TokenDataResult> {

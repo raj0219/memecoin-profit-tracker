@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getDataSource } from "@/lib/data-source";
 import { useLiveMc } from "@/lib/live-mc";
 import { fetchPeakPriceSince } from "@/lib/ath";
 import { getHigh, recordHigh } from "@/lib/highs";
@@ -290,7 +291,7 @@ export function useProfitChecker(options: CheckerOptions = {}) {
       setError(null);
       try {
         const pinned = pinnedPair.current.ca === address ? pinnedPair.current.pairAddress : "";
-        const tokenRes = await getTokenData({ data: { ca: address, pairAddress: pinned } });
+        const tokenRes = await getTokenData({ data: { ca: address, pairAddress: pinned, source: getDataSource() } });
         if (stale()) return;
 
         if (!tokenRes.ok) {

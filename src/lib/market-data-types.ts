@@ -19,7 +19,46 @@ export type PairOption = {
   liquidityUsd: number | null;
 };
 
+export type DataSource = "auto" | "onchain" | "dexscreener";
+export type Freshness = "LIVE" | "DELAYED" | "STALE" | "UNAVAILABLE";
+
+/** Serializable reserve snapshot used by the exit calculator (all bigint values as decimal strings). */
+export type VenueSnapshot = {
+  kind: "bonding_curve" | "pumpswap";
+  baseReserve: string;
+  quoteReserve: string;
+  maxTokensOut: string | null;
+  maxQuoteOut: string | null;
+  supply: string;
+  lpBps: number;
+  protocolBps: number;
+  creatorBps: number;
+  feeSource: "fee_config_tier" | "fee_config_flat" | "global_config" | "unknown";
+};
+
+export type OnchainInfo = {
+  venue: VenueSnapshot;
+  slot: number;
+  /** Where the account data came from (RPC host label, never the key). */
+  rpc: string;
+  mintKnown: boolean;
+  curveComplete: boolean;
+  /** Real on-chain SOL liquidity (curve real reserves, or pool quote vault), in SOL. */
+  realLiquiditySol: number;
+  graduationPct: number | null;
+  creator: string | null;
+  curveAddress: string;
+  poolAddress: string;
+  warnings: string[];
+};
+
 export type TokenData = {
+  /** Which provider produced the main numbers. DexScreener is only used when selected or as automatic fallback. */
+  source?: "onchain" | "dexscreener" | "geckoterminal";
+  /** Per-metric provenance shown in the UI. */
+  sources?: Record<string, string>;
+  freshness?: Freshness;
+  onchain?: OnchainInfo;
   name: string;
   symbol: string;
   address: string;

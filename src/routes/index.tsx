@@ -164,6 +164,7 @@ const CheckerPanel = memo(function CheckerPanel({
             <MarketDataCard
               token={c.token}
               solPrice={c.solPrice}
+              usdInr={c.usdInr}
               lastUpdated={c.lastUpdated}
               refreshing={c.refreshing}
               refreshInterval={c.refreshInterval}

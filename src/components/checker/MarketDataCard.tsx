@@ -18,10 +18,14 @@ import {
   timeAgo,
 } from "@/lib/profit";
 import type { RefreshOption } from "@/hooks/useProfitChecker";
+import { SourceBar } from "@/components/checker/SourceBar";
+import { LiveTrades } from "@/components/checker/LiveTrades";
+import { ExitCalculator } from "@/components/checker/ExitCalculator";
 
 type Props = {
   token: TokenData;
   solPrice: number | null;
+  usdInr?: number | null;
   lastUpdated: number | null;
   refreshing: boolean;
   refreshInterval: RefreshOption;
@@ -50,6 +54,7 @@ const TF: { key: "m5" | "h1" | "h6" | "h24"; label: string }[] = [
 export function MarketDataCard({
   token,
   solPrice,
+  usdInr = null,
   lastUpdated,
   refreshing,
   refreshInterval,
@@ -108,6 +113,8 @@ export function MarketDataCard({
         </div>
       </div>
 
+      <SourceBar token={token} tick={tick} />
+
       {/* Price change grid */}
       <div className="mt-4 grid grid-cols-4 gap-2">
         {TF.map(({ key, label }) => {
@@ -141,10 +148,10 @@ export function MarketDataCard({
       </div>
 
       <div className="mt-3">
-        <Row label="Current Price" value={formatPrice(token.priceUsd)} />
+        <Row label={`Current Price${token.sources?.["price"] ? ` · ${token.sources["price"]}` : ""}`} value={formatPrice(token.priceUsd)} />
         <Row label="Market Cap" value={formatCompactUsd(token.marketCap)} />
-        <Row label="FDV" value={formatCompactUsd(token.fdv)} />
-        <Row label="Liquidity" value={formatCompactUsd(token.liquidityUsd)} />
+        {token.fdv !== null ? <Row label="FDV" value={formatCompactUsd(token.fdv)} /> : null}
+        <Row label={`Liquidity${token.sources?.["liquidity"] ? ` · ${token.sources["liquidity"]}` : ""}`} value={formatCompactUsd(token.liquidityUsd)} />
         {TF.map(({ key, label }) => {
           const t = token.txns[key];
           return (
@@ -159,6 +166,9 @@ export function MarketDataCard({
         <Row label="Pair Address" value={token.pairAddress ? shortenAddress(token.pairAddress, 5) : "—"} />
         <Row label="SOL Price" value={solPrice ? `$${solPrice.toFixed(2)}` : "—"} />
       </div>
+
+      <ExitCalculator token={token} solPrice={solPrice} usdInr={usdInr} />
+      <LiveTrades token={token} />
 
       {token.pairCount > 1 ? (
         <p className="mt-3 text-xs text-muted-foreground">
@@ -176,7 +186,7 @@ export function MarketDataCard({
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button asChild variant="secondary" size="sm">
           <a href={token.pairUrl} target="_blank" rel="noopener noreferrer">
-            View on DexScreener <ExternalLink className="size-3.5" />
+            {token.source === "onchain" ? "View on Solscan" : "View on DexScreener"} <ExternalLink className="size-3.5" />
           </a>
         </Button>
         {token.websites[0] ? (
